@@ -1,0 +1,9 @@
+[
+  { "name": "geezjobs",          "type": "html",     "url": "https://geezjobs.com/jobs-in-ethiopia", "linkSelector": "a[href*='/job-detail/']", "linkPattern": "^/job-detail/[^/?]+$", "enabled": true },
+  { "name": "ethiojobs",         "type": "html",     "url": "https://www.ethiojobs.net/jobs",        "linkPattern": "^/job/[^/]+$", "enabled": true },
+  { "name": "ethiotechjobs",     "type": "html",     "url": "https://ethiotechjobs.com/",            "linkSelector": "a[href*='/jobs/']", "linkPattern": "^/jobs/[^/]+$", "enabled": true },
+  { "name": "hahujobs",          "type": "html",     "url": "https://hahu.jobs/jobs",                "enabled": false },
+  { "name": "pamjobs",           "type": "html",     "url": "https://pamjobs.com/",                  "enabled": false },
+  { "name": "afriwork",          "type": "html",     "url": "https://afriwork.app/jobs",             "enabled": false },
+  { "name": "opportunity_alerts","type": "telegram", "url": "https://t.me/s/opportunity_alerts",     "enabled": false }
+]

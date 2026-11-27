@@ -1,0 +1,83 @@
+name: BikatTech Telegram automation
+
+on:
+  schedule:
+    - cron: "0 */3 * * *"
+  workflow_dispatch:
+    inputs:
+      enable_posting:
+        description: "Allow this manual run to publish to the Telegram channel"
+        required: true
+        type: boolean
+        default: false
+      preview_only:
+        description: "Fetch real listings and generate post previews without saving or sending"
+        required: true
+        type: boolean
+        default: false
+      check_channel_only:
+        description: "Verify Telegram bot/channel permissions without scraping or posting"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: bikattech-telegram-automation
+  cancel-in-progress: false
+
+jobs:
+  collect-and-publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GEMINI_MODEL: gemini-3.8-flash
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
+      CHANNEL_HANDLE: "@BikatTech"
+      CV_STUDIO_URL: https://bikatech-cv-studio.vercel.app
+      POSTING_ENABLED: ${{ github.event_name == 'workflow_dispatch' && inputs.enable_posting == true || github.event_name == 'schedule' && vars.ENABLE_TELEGRAM_POSTING == 'true' }}
+      DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.preview_only == true }}
+      SEED_ON_FIRST_RUN: "true"
+      POSTING_INTERVAL_HOURS: "3"
+      MAX_POSTS_PER_RUN: ${{ vars.MAX_POSTS_PER_RUN || '2' }}
+      MAX_LINKS_PER_SOURCE: "25"
+      MAX_AI_JOBS_PER_RUN: ${{ vars.MAX_AI_JOBS_PER_RUN || '5' }}
+      DATA_DIR: ./automation-state
+      JOB_CATALOG_FILE: ./public/data/jobs.json
+    steps:
+      - name: Check out automation state
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify Telegram channel only
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.check_channel_only }}
+        run: npm run check-channel
+
+      - name: Collect and publish
+        if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.check_channel_only) }}
+        run: node scripts/run-automation.js
+
+      - name: Persist deduplication state
+        if: always()
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- automation-state/seen.json public/data/jobs.json
+          if git diff --cached --quiet; then
+            echo "No automation state changes to save."
+            exit 0
+          fi
+          git commit -m "chore: persist Telegram automation state"
+          git push

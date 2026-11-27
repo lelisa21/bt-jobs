@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0c1524">
+  <meta name="description" content="Find technology jobs and internships in Ethiopia.">
+  <title>BikatTech Jobs | Technology opportunities in Ethiopia</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="./" aria-label="BikatTech Jobs home">
+      <span class="brand-mark" aria-hidden="true">B</span>
+      <span>BikatTech<span class="brand-light"> Jobs</span></span>
+    </a>
+    <nav class="header-actions" aria-label="BikatTech links">
+      <a class="studio-link" href="https://bikatech-cv-studio.vercel.app/" target="_blank" rel="noopener noreferrer">Build your CV ↗</a>
+      <a class="channel-link" href="https://t.me/BikatTech" target="_blank" rel="noopener noreferrer">Telegram channel ↗</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero">
+      <p class="eyebrow">ETHIOPIA · TECHNOLOGY CAREERS</p>
+      <h1>Find your next opportunity.</h1>
+      <p class="hero-copy">A focused collection of technology jobs, internships, and trainee roles from Ethiopian sources.</p>
+      <p id="catalog-updated" class="catalog-updated" aria-live="polite">Loading the latest listings…</p>
+    </section>
+
+    <section class="cv-promo" aria-label="CV Studio recommendation">
+      <div>
+        <p class="eyebrow">YOUR APPLICATION WORKSPACE</p>
+        <h2>Before you apply, make the CV count.</h2>
+        <p>Create, match, and export a polished CV in English, Amharic, or Afaan Oromo with BikatTech CV Studio.</p>
+      </div>
+      <a class="studio-button" href="https://bikatech-cv-studio.vercel.app/builder" target="_blank" rel="noopener noreferrer">Open CV Studio ↗</a>
+    </section>
+
+    <section class="search-panel" aria-label="Search jobs">
+      <label class="search-field">
+        <span>Search roles</span>
+        <input id="query" type="search" placeholder="Job title, company, or skill" autocomplete="off">
+      </label>
+      <label class="search-field">
+        <span>Location</span>
+        <input id="location" type="search" placeholder="City or region" autocomplete="off">
+      </label>
+      <label class="search-field">
+        <span>Job type</span>
+        <select id="job-type">
+          <option value="">All job types</option>
+        </select>
+      </label>
+      <button id="clear-filters" class="clear-button" type="button">Clear filters</button>
+    </section>
+
+    <section class="results-section" aria-labelledby="results-heading">
+      <div class="results-heading">
+        <div>
+          <p class="eyebrow">OPEN OPPORTUNITIES</p>
+          <h2 id="results-heading">Technology jobs</h2>
+        </div>
+        <p id="result-count" class="result-count" aria-live="polite"></p>
+      </div>
+      <div id="status" class="status-message" role="status"></div>
+      <div id="job-list" class="job-grid"></div>
+      <div id="pagination" class="pagination" hidden>
+        <button id="previous-page" class="page-button" type="button">← Previous</button>
+        <span id="page-label"></span>
+        <button id="next-page" class="page-button" type="button">Next →</button>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="job-dialog" class="job-dialog" aria-labelledby="detail-title">
+    <div class="dialog-header">
+      <div>
+        <p id="detail-company" class="detail-company"></p>
+        <h2 id="detail-title"></h2>
+        <p id="detail-meta" class="detail-meta"></p>
+      </div>
+      <button id="close-dialog" class="close-button" type="button" aria-label="Close job details">×</button>
+    </div>
+    <div class="dialog-content">
+      <section id="overview-section" class="detail-section" hidden>
+        <h3>Overview</h3>
+        <p id="detail-overview"></p>
+      </section>
+      <section id="responsibilities-section" class="detail-section" hidden>
+        <h3>Responsibilities</h3>
+        <ul id="detail-responsibilities"></ul>
+      </section>
+      <section id="requirements-section" class="detail-section" hidden>
+        <h3>Requirements</h3>
+        <ul id="detail-requirements"></ul>
+      </section>
+      <section id="extra-sections" class="detail-section" hidden></section>
+      <section class="detail-section">
+        <h3>How to apply</h3>
+        <p id="apply-instructions"></p>
+        <div id="apply-contacts" class="contact-links"></div>
+        <a id="apply-link" class="primary-button" target="_blank" rel="noopener noreferrer">View application</a>
+      </section>
+      <section class="cv-detail-section">
+        <div>
+          <p class="eyebrow">CV STUDIO</p>
+          <h3>Ready your application.</h3>
+          <p>Build or improve your CV for this role in English, Amharic, or Afaan Oromo.</p>
+        </div>
+        <a class="studio-button" href="https://bikatech-cv-studio.vercel.app/builder" target="_blank" rel="noopener noreferrer">Open CV Studio ↗</a>
+      </section>
+      <section class="detail-section">
+        <h3>Original listing</h3>
+        <ul id="source-links"></ul>
+      </section>
+      <p id="detail-deadline" class="detail-deadline"></p>
+    </div>
+  </dialog>
+
+  <footer class="site-footer">
+    <p>Listings link to their original sources. Always confirm details with the employer before applying.</p>
+    <a href="https://t.me/BikatTech" target="_blank" rel="noopener noreferrer">Follow BikatTech on Telegram</a>
+  </footer>
+</body>
+</html>
