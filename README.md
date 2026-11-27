@@ -35,7 +35,7 @@ The workflow persists deduplication state in `automation-state/seen.json` and an
 
 The scheduled workflow requires the GitHub repository and Actions secrets to be configured; it cannot run from a local folder alone. Do not add a workflow that prints secrets or include `.env` in a public commit.
 
-The Pages workflow publishes the static catalog from the `main` branch and enables GitHub Pages with Actions as its build source on its first run.
+To publish the static catalog, first enable GitHub Pages under **Settings → Pages** with **GitHub Actions** as the build source, then add the repository Actions variable `ENABLE_GITHUB_PAGES=true`. The Pages workflow stays skipped until that variable is enabled.
 
 ## 1. Get credentials
 1. **Gemini key**: https://aistudio.google.com/apikey (used for classification and extraction).
