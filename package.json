@@ -4,7 +4,7 @@
   "description": "Searchable Ethiopian technology jobs portal with automated collection and optional Telegram publishing.",
   "main": "src/server.js",
   "private": true,
-  "engines": { "node": ">=18" },
+  "engines": { "node": ">=20.18.1" },
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",

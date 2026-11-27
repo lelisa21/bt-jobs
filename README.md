@@ -35,6 +35,8 @@ The workflow persists deduplication state in `automation-state/seen.json` and an
 
 The scheduled workflow requires the GitHub repository and Actions secrets to be configured; it cannot run from a local folder alone. Do not add a workflow that prints secrets or include `.env` in a public commit.
 
+The Pages workflow publishes the static catalog from the `main` branch and enables GitHub Pages with Actions as its build source on its first run.
+
 ## 1. Get credentials
 1. **Gemini key**: https://aistudio.google.com/apikey (used for classification and extraction).
 2. **Telegram is optional for catalog collection.** To publish posts, create a bot with @BotFather, add it as a channel administrator with "Post messages" permission, and set its token and channel ID in `.env`.
