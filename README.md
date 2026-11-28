@@ -21,7 +21,7 @@ The workflow persists deduplication state in `automation-state/seen.json` and an
 ### One-time GitHub setup
 
 1. Push this project to a public GitHub repository, with `.env` excluded. Do not commit API keys, bot tokens, or the local `data/` directory.
-2. In **Settings → Secrets and variables → Actions → Secrets**, add:
+2. In **Settings → Environments → `bt-env`**, add these as environment secrets (the automation job is bound to this environment):
    - `GEMINI_API_KEY`
    - `TELEGRAM_BOT_TOKEN`
    - `TELEGRAM_CHANNEL_ID` (the numeric channel ID, such as `-100...`)
