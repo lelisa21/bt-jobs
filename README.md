@@ -25,6 +25,7 @@ The workflow persists deduplication state in `automation-state/seen.json` and an
    - `GEMINI_API_KEY`
    - `TELEGRAM_BOT_TOKEN`
    - `TELEGRAM_CHANNEL_ID` (the numeric channel ID, such as `-100...`)
+   The initial seed-only run does not call Gemini or Telegram, but these secrets are needed for AI previews, channel checks, and publishing.
 3. Keep the repository variable `ENABLE_TELEGRAM_POSTING` unset or set to `false` until the bot has been confirmed as an administrator with **Post Messages** enabled.
 4. Open **Actions → BikatTech Telegram automation → Run workflow** and leave **Allow this manual run to publish** unchecked. This first run only seeds current listings. Confirm it completed and committed `automation-state/seen.json`.
 5. To test real listings without sending or saving anything, run the workflow with **Preview only** checked. It fetches live job pages, uses Gemini, and prints formatted posts in the Actions log.

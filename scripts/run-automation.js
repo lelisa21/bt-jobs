@@ -3,16 +3,18 @@ const { runOnce } = require('../src/jobs/pipeline');
 const store = require('../src/storage/seen-store');
 
 (async () => {
-  cfg.validate({
-    needTelegram: cfg.postingEnabled,
-    needGemini: true,
-    needAdmin: false,
-  });
+  const seedOnly = cfg.seedFirstRun && store.isEmpty() && !cfg.dryRun;
 
-  if (!cfg.postingEnabled && !cfg.dryRun && !store.isEmpty()) {
+  if (!cfg.postingEnabled && !cfg.dryRun && !seedOnly) {
     console.log('Posting is disabled and first-run seeding is complete; skipping without consuming listings.');
     return;
   }
+
+  cfg.validate({
+    needTelegram: cfg.postingEnabled,
+    needGemini: !seedOnly,
+    needAdmin: false,
+  });
 
   const stats = await runOnce('github-actions');
   console.log(JSON.stringify(stats, null, 2));
