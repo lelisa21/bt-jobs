@@ -6,7 +6,9 @@ const store = require('./session-store');
 const SESSION_HOURS = 12;
 const LOGIN_WINDOW_MS = 15 * 60_000;
 const MAX_FAILURES = 10;
-const sha256 = (value) => crypto.createHash('sha256').update(value).digest('hex');
+const sha256 = (value) => cfg.sessionSecret
+  ? crypto.createHmac('sha256', cfg.sessionSecret).update(value).digest('hex')
+  : crypto.createHash('sha256').update(value).digest('hex');
 
 async function seedAdmin(email = cfg.adminEmail, password = cfg.adminPassword) {
   if (!email || !password) return null;

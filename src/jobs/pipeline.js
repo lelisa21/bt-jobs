@@ -19,6 +19,8 @@ const settingsStore = require('../storage/settings-store');
 const { classifyOpportunity } = require('../classify/classifier');
 const { getExtractor } = require('../extractors');
 
+const RUN_LOCK_LEASE_SECONDS = 600;
+
 const sha = (s) => crypto.createHash('sha1').update(s).digest('hex').slice(0, 16);
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 
@@ -295,7 +297,7 @@ async function collectTodayCandidates(sources, stats, runId = null) {
         if (rightDate) return 1;
         return 0;
       })
-      .slice(0, Number(src.max_items_per_run || src.maxItemsPerRun || cfg.maxLinksPerSource));
+      .slice(0, Math.min(30, Number(src.max_items_per_run || src.maxItemsPerRun || cfg.maxLinksPerSource)));
 
     for (const item of fresh) {
       try {
@@ -392,7 +394,7 @@ async function runOnce(trigger = 'schedule', selectedSource = null) {
   let runId = null;
   try {
     if (!cfg.dryRun) {
-      lockAcquired = await store.acquireAutomationLock(lockOwner, lockName);
+      lockAcquired = await store.acquireAutomationLock(lockOwner, lockName, RUN_LOCK_LEASE_SECONDS);
       if (!lockAcquired) {
         stats.skipped = true;
         stats.reason = 'another automation run holds the Supabase lease';
@@ -447,6 +449,13 @@ async function runOnce(trigger = 'schedule', selectedSource = null) {
     }
     if (runId) {
       try {
+        const memory = process.memoryUsage();
+        stats.memory = {
+          rssMb: Math.round(memory.rss / 1024 / 1024),
+          heapUsedMb: Math.round(memory.heapUsed / 1024 / 1024),
+          heapTotalMb: Math.round(memory.heapTotal / 1024 / 1024),
+          budgetMb: cfg.memoryBudgetMb,
+        };
         await runStore.finish(runId, stats, stats.errors.length ? 'completed_with_errors' : 'completed');
       } catch (err) {
         stats.errors.push(`run history save: ${err.message}`);

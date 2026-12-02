@@ -2,7 +2,7 @@ const fs = require('fs');
 const { getSupabaseClient, requireNoError } = require('../integrations/supabase');
 const { evaluateSourceHealth } = require('./source-health');
 
-const CONFIG_FIELDS = ['linkSelector', 'linkPattern', 'contentSelector', 'fieldSelectors', 'headers', 'allowExternal', 'resolve_application_links', 'freshness_hours', 'classification_threshold', 'itemsPath', 'urlPath', 'titlePath', 'textPath', 'publishedAtPath', 'applyUrlPath', 'maxItemsPerRun', 'min_request_delay_ms'];
+const CONFIG_FIELDS = ['linkSelector', 'linkPattern', 'contentSelector', 'cardSelector', 'titleSelector', 'fieldSelectors', 'headers', 'allowExternal', 'resolve_application_links', 'freshness_hours', 'classification_threshold', 'itemsPath', 'urlPath', 'titlePath', 'textPath', 'publishedAtPath', 'applyUrlPath', 'maxItemsPerRun', 'min_request_delay_ms'];
 const COLUMNS = 'id,name,type,url,enabled,categories,channel_id,interval_minutes,max_items_per_run,freshness_hours,config,respect_robots,last_run_at,last_success_at,next_run_at,consecutive_failures,last_error,status';
 
 function toSource(row) {
@@ -41,7 +41,7 @@ function fromInput(input) {
     categories: Array.isArray(input.categories) && input.categories.length ? input.categories : ['job'],
     channel_id: input.channel_id || null,
     interval_minutes: Number(input.interval_minutes) || 60,
-    max_items_per_run: Number(input.max_items_per_run || input.maxItemsPerRun) || 50,
+    max_items_per_run: Math.min(30, Number(input.max_items_per_run || input.maxItemsPerRun) || 25),
     freshness_hours: Number(input.freshness_hours) || 72,
     config,
     respect_robots: input.respect_robots !== false,
@@ -111,7 +111,7 @@ async function seedFromFile(filename) {
       ...definition,
       categories: definition.categories || ['job'],
       interval_minutes: definition.interval_minutes || 60,
-      max_items_per_run: definition.max_items_per_run || 50,
+      max_items_per_run: Math.min(30, Number(definition.max_items_per_run) || 25),
       freshness_hours: definition.freshness_hours || 72,
     });
     const { data: existing, error: lookupError } = await getSupabaseClient().from('sources').select('id').eq('name', row.name).maybeSingle();

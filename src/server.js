@@ -14,7 +14,7 @@ cfg.validate({
 });
 
 const app = createApp({ scheduler });
-app.listen(cfg.port, cfg.host, () => {
+const server = app.listen(cfg.port, cfg.host, () => {
   console.log(`BikatTech portal listening on http://${cfg.host}:${cfg.port} (scheduler=${cfg.schedulerMode}${cfg.dryRun ? ', DRY RUN' : ''}${cfg.postingEnabled ? ', Telegram enabled' : ', catalog only'})`);
   if (cfg.postingEnabled) {
     checkChannelAdmin().then((result) => {
@@ -32,3 +32,19 @@ app.listen(cfg.port, cfg.host, () => {
     console.error(`Scheduler initialization failed: ${error.message}`);
   });
 });
+
+let closing = false;
+async function close(signal) {
+  if (closing) return;
+  closing = true;
+  console.log(`${signal} received; draining scheduler and closing HTTP server.`);
+  const hardStop = setTimeout(() => process.exit(1), 9500);
+  hardStop.unref?.();
+  const drained = await scheduler.shutdown(9000);
+  if (!drained) console.error('Scheduler did not drain within 9 seconds; exiting before the platform deadline.');
+  await new Promise((resolve) => server.close(resolve));
+  clearTimeout(hardStop);
+  process.exit(drained ? 0 : 1);
+}
+process.on('SIGTERM', () => close('SIGTERM'));
+process.on('SIGINT', () => close('SIGINT'));

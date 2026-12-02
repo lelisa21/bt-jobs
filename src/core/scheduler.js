@@ -13,6 +13,35 @@ const publishWorker = require('../jobs/publish-worker');
 
 let tickInFlight = null;
 let interval = null;
+let stopping = false;
+const TICK_LOCK_LEASE_SECONDS = 600;
+
+async function pruneOldRunEvents(now = new Date()) {
+  const last = await settingsStore.get('run_events_pruned_at');
+  if (last && now.getTime() - Date.parse(last) < 24 * 60 * 60 * 1000) return 0;
+  const removed = await runStore.pruneEvents();
+  await settingsStore.set('run_events_pruned_at', now.toISOString());
+  return removed;
+}
+
+async function alertIfMemoryHigh(now = new Date()) {
+  const rssMb = Math.round(process.memoryUsage().rss / 1024 / 1024);
+  if (rssMb <= cfg.memoryBudgetMb * 0.8) return;
+  const lastAlert = await settingsStore.get('memory_alert_at');
+  if (lastAlert && now.getTime() - Date.parse(lastAlert) < 24 * 60 * 60 * 1000) return;
+  const sent = await alertOwner(`BikatTech memory usage is ${rssMb} MiB RSS (alert threshold ${Math.floor(cfg.memoryBudgetMb * 0.8)} MiB).`);
+  if (sent) await settingsStore.set('memory_alert_at', now.toISOString());
+}
+
+async function alertAfterLongGap(now = new Date()) {
+  const heartbeatAt = await settingsStore.get('scheduler_heartbeat');
+  if (!heartbeatAt || now.getTime() - Date.parse(heartbeatAt) < 20 * 60 * 1000) return;
+  const alertedAt = await settingsStore.get('scheduler_gap_alert_at');
+  if (alertedAt && Date.parse(alertedAt) >= Date.parse(heartbeatAt)) return;
+  const minutes = Math.floor((now.getTime() - Date.parse(heartbeatAt)) / 60_000);
+  const sent = await alertOwner(`BikatTech resumed after about ${minutes} minutes without a scheduler heartbeat. Due work is catching up in bounded batches.`);
+  if (sent) await settingsStore.set('scheduler_gap_alert_at', now.toISOString());
+}
 
 async function heartbeat(now = new Date()) {
   await settingsStore.set('scheduler_heartbeat', now.toISOString());
@@ -42,11 +71,12 @@ async function alertIfNoRecentPosts(now = new Date()) {
 }
 
 async function tick(trigger = 'tick') {
+  if (stopping) return { skipped: true, reason: 'server is shutting down', sources: [] };
   if (tickInFlight) return tickInFlight;
   tickInFlight = (async () => {
     const owner = `${process.pid}:${crypto.randomUUID()}`;
     const lockName = 'scheduler-tick';
-    const lockAcquired = await seenStore.acquireAutomationLock(owner, lockName, 1800);
+    const lockAcquired = await seenStore.acquireAutomationLock(owner, lockName, TICK_LOCK_LEASE_SECONDS);
     if (!lockAcquired) return { skipped: true, reason: 'another scheduler tick holds the database lease', sources: [] };
     const outcomes = [];
     try {
@@ -85,6 +115,8 @@ async function tick(trigger = 'tick') {
         }
       }
       await heartbeat();
+      await pruneOldRunEvents().catch((error) => process.stderr.write(`[retention] cleanup failed: ${error.message}\n`));
+      await alertIfMemoryHigh().catch((error) => process.stderr.write(`[memory] alert check failed: ${error.message}\n`));
       await alertIfNoRecentPosts();
       return { skipped: false, sourceCount: outcomes.length, sources: outcomes };
     } finally {
@@ -95,6 +127,7 @@ async function tick(trigger = 'tick') {
 }
 
 async function initialize() {
+  await alertAfterLongGap();
   const persistedDryRun = await settingsStore.get('dry_run', cfg.dryRun);
   const persistedPosting = await settingsStore.get('posting_enabled', cfg.postingEnabled);
   const persistedAi = await settingsStore.get('ai_enabled', cfg.geminiEnabled);
@@ -123,8 +156,21 @@ function start() {
 }
 
 function stop() {
+  stopping = true;
   if (interval) clearInterval(interval);
   interval = null;
 }
 
-module.exports = { initialize, tick, start, stop, alertIfNoRecentPosts };
+async function shutdown(timeoutMs = 9000) {
+  stop();
+  if (!tickInFlight) return true;
+  let timer;
+  const drained = await Promise.race([
+    tickInFlight.then(() => true, () => true),
+    new Promise((resolve) => { timer = setTimeout(() => resolve(false), Math.max(0, timeoutMs)); }),
+  ]);
+  clearTimeout(timer);
+  return drained;
+}
+
+module.exports = { initialize, tick, start, stop, shutdown, isStopping: () => stopping, alertIfNoRecentPosts };

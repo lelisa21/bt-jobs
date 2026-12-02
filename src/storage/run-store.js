@@ -41,4 +41,11 @@ async function finish(runId, stats, status) {
   requireNoError(error, 'run history finish');
 }
 
-module.exports = { start, event, finish };
+async function pruneEvents(cutoff = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000).toISOString()) {
+  const { data, error } = await getSupabaseClient()
+    .from('run_events').delete().lt('at', cutoff).select('id');
+  requireNoError(error, 'run event retention cleanup');
+  return (data || []).length;
+}
+
+module.exports = { start, event, finish, pruneEvents };

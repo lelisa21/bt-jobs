@@ -1,0 +1,13 @@
+{
+  "buildCommand": "npm run build:site",
+  "outputDirectory": "web/dist",
+  "framework": "vite",
+  "rewrites": [
+    { "source": "/api/:path*", "destination": "https://bikattech-bot-api.onrender.com/api/:path*" },
+    { "source": "/health", "destination": "https://bikattech-bot-api.onrender.com/health" }
+  ],
+  "headers": [
+    { "source": "/assets/(.*)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }] },
+    { "source": "/(.*)\\.(?:html|json)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=60, stale-while-revalidate=300" }] }
+  ]
+}

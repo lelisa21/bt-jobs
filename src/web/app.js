@@ -31,9 +31,7 @@ function createApp({
   app.use(express.urlencoded({ extended: false, limit: '64kb' }));
   app.use('/api', createApiRouter({ scheduler, config: settings, ...apiDependencies }));
   const webDist = path.resolve(__dirname, '..', '..', 'web', 'dist');
-  const publicDir = path.resolve(__dirname, '..', '..', 'public');
   if (fs.existsSync(webDist)) app.use(express.static(webDist));
-  app.use(express.static(publicDir));
 
   const digest = (s) => crypto.createHash('sha256').update(String(s)).digest();
   const safeEq = (a, b) => crypto.timingSafeEqual(digest(a), digest(b));
@@ -80,6 +78,7 @@ function createApp({
   });
 
   app.post('/api/tick', (req, res) => {
+    if (scheduler.isStopping && scheduler.isStopping()) return res.status(503).json({ error: 'Server is shutting down' });
     const supplied = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
     if (!settings.tickToken || !safeEq(supplied, settings.tickToken)) return res.status(401).json({ error: 'Unauthorized' });
     scheduler.tick('api-tick').catch((error) => console.error(`API tick failed: ${error.message}`));
@@ -259,6 +258,13 @@ ${settings.postingEnabled ? `<h2>Compose a job post</h2>
     scheduler.tick('manual').catch((error) => console.error(`Manual automation run failed: ${error.message}`));
     res.redirect('/admin?ok=1&msg=' + encodeURIComponent('Scraper started. Refresh in a minute to see the result below.'));
   });
+
+  if (fs.existsSync(webDist)) {
+    app.get('*', (req, res, next) => {
+      if (req.path.startsWith('/api/')) return next();
+      return res.sendFile(path.join(webDist, 'index.html'));
+    });
+  }
 
   return app;
 }

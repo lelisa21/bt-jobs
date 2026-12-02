@@ -12,6 +12,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const MIN_HOST_DELAY_MS = 1500;
 const RETRIES = 3;
 const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
+const MAX_RESPONSE_CACHE_ENTRIES = 100;
 const hostQueues = new Map();
 const lastHostRequestAt = new Map();
 const robotsCache = new Map();
@@ -32,6 +33,7 @@ function enqueueHost(url, operation, minDelay = MIN_HOST_DELAY_MS) {
   });
   hostQueues.set(hostname, current.catch(() => {}));
   if (hostQueues.size > 200) hostQueues.delete(hostQueues.keys().next().value);
+  if (lastHostRequestAt.size > 200) lastHostRequestAt.delete(lastHostRequestAt.keys().next().value);
   return current;
 }
 
@@ -173,6 +175,7 @@ async function getResponse(url, { respectRobots = true, conditional = false, min
   if (conditional && cached && cached.lastModified) headers['If-Modified-Since'] = cached.lastModified;
   const response = await request(url, headers, { minDelay, respectRobots });
   if (response.status === 304 && cached) return { data: cached.data, unchanged: true };
+  if (!conditional) return { data: response.data, unchanged: false };
   const entry = {
     data: response.data,
     etag: response.headers.etag || null,
@@ -181,7 +184,7 @@ async function getResponse(url, { respectRobots = true, conditional = false, min
   };
   responseCache.delete(url);
   responseCache.set(url, entry);
-  if (responseCache.size > 1000) responseCache.delete(responseCache.keys().next().value);
+  if (responseCache.size > MAX_RESPONSE_CACHE_ENTRIES) responseCache.delete(responseCache.keys().next().value);
   return { data: entry.data, unchanged: false };
 }
 
@@ -243,7 +246,17 @@ function listHtml(source, $) {
     const u = absolute(href, source.url);
     if (!u) return;
     if (!source.allowExternal && host(u.hostname) !== baseHost) return;
-    const title = clean($a.text()).replace(/\n/g, ' ');
+    let title = clean($a.text()).replace(/\n/g, ' ');
+    const cardSelector = source.cardSelector || source.config && source.config.cardSelector;
+    const titleSelector = source.titleSelector || source.config && source.config.titleSelector;
+    if (cardSelector && titleSelector) {
+      const $card = $a.closest(cardSelector);
+      const cardTitles = $card.find(titleSelector).toArray()
+        .map((element) => clean($(element).text()).replace(/\n/g, ' '))
+        .filter((candidate) => candidate.length >= 10)
+        .sort((left, right) => right.length - left.length);
+      if (cardTitles[0]) title = cardTitles[0];
+    }
     const p = u.pathname + u.search;
     if (pattern) {
       if (!pattern.test(p)) return;

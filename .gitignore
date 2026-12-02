@@ -1,6 +1,13 @@
 node_modules
 .env
 data/*.json
+data/*.jsonl
+automation-state/*.json
+public/data/jobs.json
+/public/
+/scripts/build-site.js
+/scripts/refresh-catalog.js
+/.github/workflows/pages.yml
 dist/
 test-results/
 playwright-report/

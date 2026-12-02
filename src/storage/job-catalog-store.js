@@ -1,6 +1,3 @@
-const fs = require('fs');
-const path = require('path');
-const cfg = require('../config');
 const { getSupabaseClient, requireNoError } = require('../integrations/supabase');
 
 const COLUMNS = [
@@ -82,18 +79,6 @@ function fromRow(row) {
   };
 }
 
-async function writePublicSnapshot() {
-  const data = await fetchAllRows('public job catalog export');
-
-  fs.mkdirSync(path.dirname(cfg.catalogFile), { recursive: true });
-  const temporary = `${cfg.catalogFile}.tmp`;
-  fs.writeFileSync(temporary, JSON.stringify({
-    version: 1,
-    jobs: (data || []).map(fromRow),
-  }, null, 2) + '\n');
-  fs.renameSync(temporary, cfg.catalogFile);
-}
-
 async function fetchAllRows(operation) {
   const client = getSupabaseClient();
   const rows = [];
@@ -123,7 +108,6 @@ async function upsert(record) {
   const row = toRow(record, existing);
   const { error } = await client.from('jobs').upsert(row, { onConflict: 'id' });
   requireNoError(error, 'job catalog save');
-  await writePublicSnapshot();
   return { created: !existing, job: fromRow(row) };
 }
 

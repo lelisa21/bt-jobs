@@ -1,0 +1,14 @@
+.git
+.env
+.env.*
+!.env.example
+node_modules
+web/node_modules
+web/e2e
+test-results
+playwright-report
+automation-state
+data
+public/data/jobs.json
+/public
+*.log

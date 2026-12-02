@@ -1,45 +1,118 @@
 # BikatTech Jobs
 
-A searchable catalog of Ethiopian technology opportunities with automated source collection and optional Telegram publishing. Supabase stores sources, opportunities, publish history, run events, and scheduler locks.
+BikatTech collects Ethiopian technology opportunities, stores them in Supabase, and can publish approved items to Telegram. The React/Vite site uses the Express API; the API and scheduler run together as one small service. Durable schedules, queues, sessions, source health, and run history live in Supabase. The process keeps no durable local state.
 
-## Automation model
+## Requirements
 
-The backend owns scheduling. At startup it imports missing source definitions from `sources.json`, then checks for due sources every minute. Each source has its own database interval, health state, and lock. The GitHub Actions workflow in `.github/workflows/tick.yml` is only a backup trigger: it sends `POST /api/tick` with a bearer token and contains no scraping or publishing code.
+- Node.js 20.18.1 or later for local development; production images use Node 22.
+- A Supabase project and its HTTPS project URL, server-only secret key, and PostgreSQL connection URI.
+- Telegram and Gemini credentials are optional until publishing or AI extraction is enabled.
 
-`GET /health` is a cheap uptime check. `POST /api/sources/:id/test` runs a source preview without saving or publishing. Source repository operations are in `src/storage/source-store.js`.
+## Local setup
 
-## Setup
-
-1. Install Node.js 20.18.1 or later and run `npm ci`.
-2. Copy `.env.example` to `.env`, then set `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `SUPABASE_DB_URL`, `ADMIN_PASSWORD`, and a long random `TICK_TOKEN`.
-3. Apply database migrations and import existing records:
+1. Run `npm ci` and copy `.env.example` to `.env`.
+2. Configure `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `SUPABASE_DB_URL`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`, a random `SESSION_SECRET`, and a random `TICK_TOKEN`.
+3. Apply database changes explicitly before deploying or starting a new version:
 
    ```powershell
    npm run migrate
    npm run migrate-opportunities
    ```
 
-4. Start the backend with `npm start`. The first boot imports source definitions not already present in the database.
-5. For the backup trigger, set the GitHub repository variable `RENDER_URL` and secret `TICK_TOKEN` to match the backend.
+4. Build the public site and start the API:
 
-Telegram is optional. To enable publishing, configure `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHANNEL_ID`, and `POSTING_ENABLED=true`. Keep `POSTING_ENABLED=false` while verifying source previews. AI extraction is optional; without an AI key, the deterministic extractor remains available.
+   ```powershell
+   npm run build:site
+   npm start
+   ```
 
-## Source configuration
+The first non-dry-run boot creates the configured admin if it does not exist and seeds missing source definitions from `sources.json`. Existing source rows are not overwritten, so edits made in the admin portal remain authoritative. `SESSION_SECRET` must be stable and set before first login; changing it logs out current sessions.
 
-`sources.json` is used only to seed missing database rows on first boot. Subsequent source schedules and health data live in Supabase. Source types are `html`, `rss`, `telegram`, `api`, and `sitemap`. Common options include `interval_minutes`, `max_items_per_run`, `freshness_hours`, `classification_threshold`, `linkSelector`, `linkPattern`, and `contentSelector`. API JSON path mappings and request headers belong in each source's `config` object.
+To deliberately apply the reviewed source definitions in `sources.json` to existing rows once, run `npm run sync:sources`. It changes source configuration while retaining source health and run history; ordinary restarts never overwrite admin edits.
 
-Use the authenticated `POST /api/sources/:id/test` route to list a few items and preview deterministic extraction without writing records or sending Telegram messages.
+## Sources and publishing
 
-Classification defaults are in `src/classify/classifier.js`. Edit the Supabase `settings` row with key `classification_keywords` to override `positive`, `negative`, per-category term lists, term `weight`, and `threshold`. Channels with an enabled category receive matching queue items. With `POSTING_ENABLED=true`, the configured environment channel is seeded on boot if no matching channel row exists; other channel routes are managed in the `channels` table.
+Enabled sources, intervals, health, and extraction settings are in Supabase. `sources.json` seeds only missing rows. Keep `respect_robots` enabled, use attribution, and validate selectors with the authenticated source preview before enabling a source. Current source decisions and disabled source reasons are recorded in `sources.json`.
 
-Publishing runs from `publish_queue`, one due delivery per scheduler tick. The database claim enforces a global 20-message/minute cap and each channel's `max_posts_per_hour`; multipart sends are spaced at 3 seconds. Failures retry after 1 minute, 5 minutes, 30 minutes, then 2 hours, and the fifth failed attempt is marked failed. Ambiguous Telegram timeouts go to `needs_review` and are never resent automatically.
+The scheduler checks for due sources at startup and every minute. `POST /api/tick` is an optional authenticated backup trigger; the GitHub Actions workflow calls only this endpoint. Catch-up work is bounded by `MAX_SOURCES_PER_TICK` (default 3), each source's item cap, and one queued delivery per tick. Scheduled items remain in the database across restarts and Render sleep. Queue claims that remain in `publishing` for 10 minutes are moved to `needs_review` because a Telegram outcome may be ambiguous.
 
-## Useful commands
+Telegram sending is off by default. To enable it, set `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHANNEL_ID`, and `POSTING_ENABLED=true`, verify bot permissions, then test in a private channel first. Keep posting off while validating source extraction. AI extraction can be disabled with `GEMINI_ENABLED=false`; deterministic extraction remains available.
+
+## Environment variables
+
+| Variable | Purpose |
+| --- | --- |
+| `SUPABASE_URL`, `SUPABASE_SECRET_KEY` | Server API connection; never expose the secret key in Vite variables. |
+| `SUPABASE_DB_URL` | TLS PostgreSQL URI used only by explicit migration commands. |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `SESSION_SECRET` | Initial admin and signed session-token hashing. |
+| `PUBLIC_WEB_ORIGIN` | Public frontend origin for deployment records and operational links. |
+| `TICK_TOKEN` | Bearer token for `POST /api/tick` and the GitHub backup workflow. |
+| `MEMORY_BUDGET_MB` | Alert budget, default 512 MiB; alert threshold is 80%. |
+| `PORT`, `HOST` | HTTP listener; Render sets the port in production. |
+| `POSTING_ENABLED`, Telegram variables | Optional Telegram publisher. Keep off until verified. |
+| `GEMINI_ENABLED`, `GEMINI_API_KEY` | Optional AI extraction. |
+| `MAX_SOURCES_PER_TICK` | Bounded source catch-up, default 3. |
+
+All variables and development defaults are listed in `.env.example`. Never commit `.env`, database URIs, API keys, or Telegram credentials.
+
+## Render deployment
+
+1. Create the Supabase database and run both migration commands from a trusted local environment. The service intentionally does not run migrations on boot.
+2. Connect this repository to Render using `render.yaml`. Set the secret values requested by the blueprint, keep `POSTING_ENABLED=false`, and deploy.
+3. Confirm `https://<render-host>/health` returns `{"ok":true,...}` and log into `/admin/login`.
+4. Configure the GitHub Actions repository variable `RENDER_URL` and secret `TICK_TOKEN` with matching values. The workflow sends a single `POST /api/tick` every 15 minutes; it does not scrape or publish itself.
+5. Add an UptimeRobot HTTP monitor against `/health` with an email contact. Free services can sleep; the startup tick recovers due database work after wake and the owner receives a Telegram DM after a gap over 20 minutes when DM alerts are configured. Keep source and queue limits conservative for the 512 MiB service profile.
+6. Only after source previews and private-channel publishing succeed, enable Telegram publishing.
+
+The Render free tier can sleep and restart. The process may be stopped at any point: scheduling state is in Supabase, the startup tick checks overdue work, and each tick bounds catch-up. On SIGTERM/SIGINT the service stops accepting scheduler work, waits up to 9 seconds for an active tick, then closes HTTP. Scheduler/source locks expire after 10 minutes if a process is killed before releasing them. Any delivery interrupted at an uncertain point is placed in `needs_review` by the 10-minute database lease recovery.
+
+## Vercel frontend
+
+Deploy the same repository to Vercel. `vercel.json` builds `web/dist` and rewrites `/api/*` and `/health` to the Render service, keeping browser calls same-origin so the HttpOnly session cookie works. Replace `bikattech-bot-api.onrender.com` in `vercel.json` if the Render service has a different hostname. Set `PUBLIC_WEB_ORIGIN` on Render to the Vercel production URL. API secrets stay on Render and must never use a `VITE_` prefix.
+
+Cloudflare Pages can serve the same `web/dist` build. For API routes, use a Pages Function at `/api/*` that forwards the request to Render and streams the response back through the Pages origin; preserve `Cookie`, `Set-Cookie`, `Authorization`, and CSRF headers. A static `_redirects` rule is not sufficient for cookie-safe proxying unless the selected Pages configuration supports proxy mode.
+
+## Docker
+
+`docker compose up --build` builds the React site and runs the Express service. The `.env` file supplies runtime settings; Supabase remains the external durable database. Apply migrations separately before first startup. The image runs as the unprivileged `node` user, exposes `/health`, and sets `--max-old-space-size=384` within the 512 MiB container budget.
+
+## Backups and recovery
+
+- Back up Supabase using its dashboard backups or `supabase db dump` / `pg_dump` with a protected database connection. Store dumps encrypted outside this repository and test restore into a separate Supabase project.
+- Include application tables (`sources`, `opportunities`, `publish_queue`, `publish_logs`, `runs`, `run_events`, settings, channels, auth sessions, and locks) in recovery planning. Reapply only migrations absent from the restored schema via `npm run migrate`.
+- If a deploy is interrupted, redeploy the last healthy image. Queue entries remain in Supabase; inspect `publishing` rows older than 10 minutes and `needs_review` outcomes before retrying.
+- If the admin password changes, update the environment and restart. To rotate `SESSION_SECRET`, expect existing sessions to expire and sign in again.
+- `run_events` older than 14 days are deleted once daily. `runs` and publish history remain available for operational review.
+
+## Resource profile and verification
+
+The deployment profile uses `node --max-old-space-size=384`, a 512 MiB RSS budget, 2 MiB maximum fetched HTML, a single scheduler tick at a time, at most 3 due sources per tick by default, and source-defined item caps (keep these around 20–30). Scraper concurrency is per-host serialized. Response cache is capped at 100 conditional entries. Run records include RSS and heap metrics; the owner is alerted when RSS exceeds 80% of budget.
+
+Run these checks before release:
 
 ```powershell
 npm test
 npm run build:site
-npm run run-automation
+npm run load:500
 ```
 
-`npm run run-automation` invokes one bounded scheduler tick; with `DRY_RUN=true` it runs a no-persistence preview. Never commit `.env`, database connection strings, API keys, or Telegram credentials.
+The 500-item load script uses in-memory fake items, exercises classification and rendering, and never writes to Supabase or sends Telegram messages. For browser flows run `npm run test:e2e` after installing the Playwright browser.
+
+### Staging sleep and restart acceptance checks
+
+Run these against a staging Supabase project and private Telegram test channel before enabling production publishing:
+
+1. **Simulated three-hour sleep:** backdate a staging source's `next_run_at` by three hours, then call `POST /api/tick`. Confirm the run history advances only up to `MAX_SOURCES_PER_TICK` due sources per tick, each source receives a new `next_run_at`, and repeated ticks drain the backlog without a burst. Queue more than one test delivery and confirm each tick claims at most one.
+2. **Graceful restart during a run:** start a long source preview/run, restart the Render staging service from its dashboard, then check the next boot's run history and scheduler heartbeat. The process drains for up to 9 seconds; resumed work should remain represented by database rows and run events.
+3. **Interrupted delivery recovery:** in the private test channel, interrupt a multipart delivery during a staging Docker run with `docker kill --signal SIGKILL <container>`. Wait at least 10 minutes, start the container, and run a tick. Confirm the uncertain queue item moves to `needs_review` and is not automatically resent; use the delivery review controls before retrying.
+4. **Concurrent trigger:** send ten parallel authenticated `POST /api/tick` requests. They may all return accepted, but run history should show one execution for each due source, enforced by the in-process promise and database lease.
+5. **Health and cookie proxy:** time `/health` repeatedly and confirm it responds without a database read. Through the deployed Vercel URL, log in, refresh to confirm the session cookie persists, and submit one CSRF-protected source edit in staging.
+
+These are manual staging checks. This workspace run did not deploy to Render/Vercel or send Telegram messages.
+
+## Useful endpoints
+
+- `GET /health`: inexpensive deployment health check.
+- `GET /api/public/opportunities`: public, short-cache opportunity listings.
+- `POST /api/tick`: authenticated scheduler wake-up; it returns after accepting the bounded tick.
+- Authenticated `POST /api/sources/:id/test`: safe listing/extraction preview; it does not publish.
