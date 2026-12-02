@@ -1,97 +1,219 @@
-// Deterministic renderer: the AI only extracts data, the BikatTech layout lives here.
+// Deterministic renderer: source data is normalized elsewhere; BikatTech layout lives here.
 const FOLLOW = (handle) => `Follow ${handle} for more technology jobs, internships, hackathons, and opportunities.`;
+const TELEGRAM_MESSAGE_LIMIT = 4096;
+const BLOCK_LIMIT = 3400;
+const { isDirectApplicationUrl } = require('../jobs/application-link');
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-const clip = (s, n) => (s.length > n ? s.slice(0, n - 1).trimEnd() + '…' : s);
-const isUrl = (u) => typeof u === 'string' && /^https?:\/\/\S+$/i.test(u);
 const tag = (t) => '#' + String(t).replace(/[^A-Za-z0-9]/g, '');
 
-function render(job, ctx, maxItems, overviewMax) {
-  const L = [];
-  L.push(`💼 <b>${esc(clip(job.title, 150))}</b>`, '');
+function formatPublishedDate(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value || '')) return value || null;
+  const date = new Date(`${value}T12:00:00.000Z`);
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'long',
+    day: 'numeric',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(date);
+}
 
-  const fields = [
-    ['🏢', 'Company', job.company],
-    ['📍', 'Location', job.location],
-    ['💼', 'Job Type', job.job_type],
-    ['🎓', 'Qualification', job.qualification],
-    ['🧑‍💻', 'Experience', job.experience],
-    ['👥', 'Vacancies', job.vacancies],
-    ['📅', 'Deadline', job.deadline],
-  ];
-  const present = fields.filter(([, , v]) => v);
-  present.forEach(([emoji, label, v]) => L.push(`${emoji} <b>${label}:</b> ${esc(clip(v, 200))}`));
-  if (present.length) L.push('');
+function splitPlainText(value, maxLength = BLOCK_LIMIT) {
+  const chunks = [];
+  let chunk = '';
+  let escapedLength = 0;
 
-  if (job.overview) L.push('<b>Job Overview</b>', esc(clip(job.overview, overviewMax)), '');
+  for (const character of Array.from(String(value))) {
+    const characterLength = esc(character).length;
+    if (chunk && escapedLength + characterLength > maxLength) {
+      const breakAt = Math.max(chunk.lastIndexOf(' '), chunk.lastIndexOf('\n'));
+      if (breakAt > 0) {
+        const head = chunk.slice(0, breakAt);
+        const tail = chunk.slice(breakAt);
+        chunks.push(head);
+        chunk = tail;
+        escapedLength = esc(chunk).length;
+      } else {
+        chunks.push(chunk);
+        chunk = '';
+        escapedLength = 0;
+      }
+    }
+    chunk += character;
+    escapedLength += characterLength;
+  }
+  if (chunk) chunks.push(chunk);
+  return chunks.length ? chunks : [''];
+}
 
-  const list = (heading, items) => {
-    if (!items.length) return;
-    L.push(`<b>${esc(heading)}</b>`);
-    items.slice(0, maxItems).forEach((i) => L.push(`- ${esc(clip(i, 220))}`));
-    L.push('');
+function createBlocks(job, item, handle) {
+  const blocks = [];
+  const addBlock = (html, options = {}) => {
+    if (!html) return;
+    blocks.push({ html, ...options });
   };
-  list('Key Responsibilities', job.responsibilities);
-  list('Requirements', job.requirements);
-  job.extra_sections.slice(0, 3).forEach((s) => list(s.heading, s.items));
+  const addText = (value, { prefix = '', continuationPrefix = '', applySection = false, sectionHeading = null } = {}) => {
+    splitPlainText(value).forEach((part, index) => {
+      addBlock(`${index === 0 ? prefix : continuationPrefix}${esc(part)}`, { applySection, sectionHeading });
+    });
+  };
+  const addField = (label, value) => {
+    if (!value) return;
+    const [first, ...rest] = splitPlainText(value);
+    addBlock(`<b>${esc(label)}:</b> ${esc(first)}`);
+    rest.forEach((part) => addBlock(esc(part)));
+  };
+  const addSection = (heading, values, { applySection = false, list = false } = {}) => {
+    const items = (Array.isArray(values) ? values : [values]).filter((value) => value !== null && value !== undefined && String(value).trim());
+    if (!items.length) return;
+    addBlock(`<b>${esc(heading)}</b>`, { keepWithNext: true, applySection, sectionHeading: heading });
+    items.forEach((value) => addText(value, {
+      prefix: list ? '- ' : '',
+      continuationPrefix: list ? '  ' : '',
+      applySection,
+      sectionHeading: heading,
+    }));
+  };
 
-  L.push('<b>How to Apply</b>');
-  L.push(...ctx.applyLines);
-  L.push('');
-  L.push(`<a href="${esc(ctx.cvStudioUrl).replace(/"/g, '&quot;')}">Prepare your CV with CV Studio</a>`);
-  L.push('');
-  L.push(esc(FOLLOW(ctx.handle)), '');
-  L.push(ctx.hashtags.join(' '));
-  return L.join('\n');
+  const heading = job.company && !job.title.toLowerCase().includes(job.company.toLowerCase())
+    ? `${job.title} – ${job.company}`
+    : job.title;
+  splitPlainText(heading).forEach((part, index) => {
+    addBlock(`<b>${esc(part)}</b>`, { keepWithNext: index === 0 });
+  });
+
+  [
+    ['Company', job.company],
+    ['Location', job.location],
+    ['Employment Type', job.job_type],
+    ['Work Arrangement', job.work_arrangement],
+    ['Qualification', job.qualification],
+    ['Vacancies', job.vacancies],
+    ['Salary & Benefits', job.salary_benefits],
+    ['Deadline', job.deadline],
+    ['Published', formatPublishedDate(job.posted_at)],
+  ].forEach(([label, value]) => addField(label, value));
+
+  if (job.overview) addSection('About the Job', job.overview);
+  addSection('Requirements', job.requirements, { list: true });
+  addSection('Experience', job.experience, { list: true });
+  addSection('Key Responsibilities', job.responsibilities, { list: true });
+  (Array.isArray(job.extra_sections) ? job.extra_sections : [])
+    .forEach((section) => addSection(section.heading, section.items, { list: true }));
+
+  const apply = job.apply || {};
+  const directApplyUrl = isDirectApplicationUrl(apply.url, item.url, 'direct application')
+    ? apply.url
+    : null;
+  const applyLines = [];
+  if (apply.method && apply.method !== 'platform_only') {
+    applyLines.push(`Application Method: ${apply.method.replace(/_/g, ' ')}`);
+  }
+  if (directApplyUrl) applyLines.push('Use the Apply Here button below to open the application form.');
+  if (apply.instructions) applyLines.push(apply.instructions);
+  if (!directApplyUrl && !apply.instructions) applyLines.push('See the Job Details page for application instructions.');
+  if (job.application_location) applyLines.push(`Application Location: ${job.application_location}`);
+  if (Array.isArray(apply.emails) && apply.emails.length) {
+    applyLines.push('Application Email:');
+    applyLines.push(...apply.emails);
+    applyLines.push(`Email Subject: Application for ${job.title}`);
+  }
+  if (Array.isArray(apply.phones) && apply.phones.length) {
+    applyLines.push(...apply.phones.map((phone) => `Phone: ${phone}`));
+  }
+  addSection('How to Apply', applyLines, { applySection: true });
+
+  addText(FOLLOW(handle));
+  const hashtags = ['#BikatTech', ...(Array.isArray(job.hashtags) ? job.hashtags.map(tag) : [])];
+  addText([...new Set(hashtags)].join(' '));
+
+  return { blocks, buttons: {
+    inline_keyboard: [[
+      ...(directApplyUrl ? [{ text: 'Apply Here', url: directApplyUrl }] : []),
+      { text: 'Job Details', url: item.url },
+    ]],
+  } };
+}
+
+function packBlocks(blocks, buttons) {
+  const messages = [];
+  let current = [];
+  let currentLength = 0;
+
+  const flush = () => {
+    if (!current.length) return;
+    const message = {
+      text: current.map((block) => block.html).join('\n'),
+      applySection: current.some((block) => block.applySection),
+      applyHeading: current.some((block) => block.sectionHeading === 'How to Apply' && block.html.startsWith('<b>')),
+    };
+    messages.push(message);
+    current = [];
+    currentLength = 0;
+  };
+
+  for (let index = 0; index < blocks.length; index++) {
+    const block = blocks[index];
+    if (!block.html) {
+      if (current.length && current[current.length - 1].html) {
+        current.push(block);
+        currentLength++;
+      }
+      continue;
+    }
+    if (block.html.length > TELEGRAM_MESSAGE_LIMIT) {
+      throw new Error(`Rendered Telegram content block exceeds the ${TELEGRAM_MESSAGE_LIMIT}-character limit`);
+    }
+
+    const next = blocks[index + 1];
+    const separatorLength = current.length ? 1 : 0;
+    const nextLength = next && next.html ? next.html.length + 1 : 0;
+    if (block.keepWithNext && current.length &&
+        currentLength + separatorLength + block.html.length + nextLength > TELEGRAM_MESSAGE_LIMIT) {
+      flush();
+    }
+
+    const length = (current.length ? 1 : 0) + block.html.length;
+    if (currentLength + length > TELEGRAM_MESSAGE_LIMIT) flush();
+    current.push(block);
+    currentLength += (currentLength ? 1 : 0) + block.html.length;
+  }
+  flush();
+
+  if (messages.length > 1) {
+    for (let index = 1; index < messages.length; index++) {
+      const continuation = messages[index].applySection && !messages[index].applyHeading
+        ? '<b>How to Apply (continued)</b>'
+        : '<b>Continued</b>';
+      messages[index].text = `${continuation}\n\n${messages[index].text}`;
+      if (messages[index].text.length > TELEGRAM_MESSAGE_LIMIT) {
+        throw new Error(`Telegram continuation exceeds the ${TELEGRAM_MESSAGE_LIMIT}-character limit`);
+      }
+    }
+  }
+  const applyMessage = messages.findLastIndex((message) => message.applySection);
+  if (applyMessage >= 0) messages[applyMessage].buttons = buttons;
+  messages.forEach((message) => {
+    delete message.applySection;
+    delete message.applyHeading;
+  });
+  return messages;
 }
 
 /**
- * @returns {{text:string, buttons?:object}}
+ * Renders every extracted field without clipping and splits long posts at section
+ * boundaries. The application keyboard is attached to the message containing
+ * the How to Apply section.
+ * @returns {{messages:Array<{text:string,buttons?:object}>,text:string,buttons?:object}}
  */
-function buildPost(job, item, handle = '@BikatTech', cvStudioUrl = 'https://bikatech-cv-studio.vercel.app') {
-  const a = job.apply;
-  const title = job.title;
-  const applyLines = [];
-  let buttonUrl = null;
-
-  const emails = a.emails;
-  const phones = a.phones;
-
-  if (emails.length) {
-    applyLines.push('Send your updated CV, cover letter, and educational credentials to:');
-    emails.forEach((e) => applyLines.push(`📧 ${esc(e)}`));
-    applyLines.push(`Email Subject: Application for ${esc(clip(title, 100))}`);
-  }
-  if (phones.length) {
-    if (emails.length) applyLines.push('');
-    applyLines.push(...phones.map((p) => `📞 ${esc(p)}`));
-  }
-  if (a.method === 'in_person' || (!emails.length && !phones.length && a.instructions && !isUrl(a.url))) {
-    if (a.instructions) applyLines.push(`📍 ${esc(clip(a.instructions, 400))}`);
-  }
-
-  if (isUrl(a.url)) {
-    buttonUrl = a.url;
-  } else if (!emails.length && !phones.length && !applyLines.length) {
-    buttonUrl = item.url; // platform-only (or nothing usable): send them to the original listing
-  }
-  if (buttonUrl) applyLines.push(`<a href="${esc(buttonUrl).replace(/"/g, '&quot;')}">Apply 👉 Here</a>`);
-
-  const hashtags = ['#BikatTech', ...job.hashtags.map(tag).filter((t) => t.length > 1)];
-  const unique = [...new Set(hashtags)].slice(0, 6);
-
-  let maxItems = 8;
-  let overviewMax = 600;
-  let text = '';
-  for (let i = 0; i < 6; i++) {
-    text = render(job, { applyLines, hashtags: unique, handle, cvStudioUrl }, maxItems, overviewMax);
-    if (text.length <= 3900) break;
-    maxItems = Math.max(2, maxItems - 2);
-    overviewMax = Math.max(200, overviewMax - 100);
-  }
-
-  const buttons = buttonUrl ? { inline_keyboard: [[{ text: 'Apply 👉 Here', url: buttonUrl }]] } : undefined;
-  return { text, buttons };
+function buildPost(job, item, handle = '@BikatTech') {
+  const { blocks, buttons } = createBlocks(job, item, handle);
+  const messages = packBlocks(blocks, buttons);
+  return {
+    messages,
+    text: messages[0] && messages[0].text,
+    buttons: messages[0] && messages[0].buttons,
+  };
 }
 
-module.exports = { buildPost };
+module.exports = { buildPost, TELEGRAM_MESSAGE_LIMIT };

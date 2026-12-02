@@ -1,29 +1,50 @@
-const fs = require('fs');
-const path = require('path');
-const cfg = require('../config');
+const { getSupabaseClient, requireNoError } = require('../integrations/supabase');
 
-const FILE = path.join(cfg.dataDir, 'publish-log.jsonl');
-
-function append(entry) {
-  fs.mkdirSync(cfg.dataDir, { recursive: true });
-  const row = {
-    at: new Date().toISOString(),
-    ...entry,
+function fromRow(row) {
+  return {
+    at: row.at,
+    trigger: row.trigger,
+    status: row.status,
+    title: row.title,
+    company: row.company,
+    sourceUrl: row.source_url,
+    messageId: row.message_id,
+    channelMessageId: row.channel_message_id,
+    dmMessageId: row.dm_message_id,
+    dmStatus: row.dm_status,
   };
-  fs.appendFileSync(FILE, JSON.stringify(row) + '\n');
-  return row;
 }
 
-function recent(limit = 100) {
-  if (!fs.existsSync(FILE)) return [];
-  const lines = fs.readFileSync(FILE, 'utf8').trim().split('\n').filter(Boolean);
-  return lines.slice(-limit).reverse().map((line) => {
-    try {
-      return JSON.parse(line);
-    } catch {
-      return null;
-    }
-  }).filter(Boolean);
+async function append(entry) {
+  const row = {
+    trigger: entry.trigger || null,
+    status: entry.status,
+    title: entry.title,
+    company: entry.company || null,
+    source_url: entry.sourceUrl || null,
+    message_id: entry.messageId || null,
+    channel_message_id: entry.channelMessageId || null,
+    dm_message_id: entry.dmMessageId || null,
+    dm_status: entry.dmStatus || null,
+  };
+  const { data, error } = await getSupabaseClient()
+    .from('publish_logs')
+    .insert(row)
+    .select('at,trigger,status,title,company,source_url,message_id,channel_message_id,dm_message_id,dm_status')
+    .single();
+  requireNoError(error, 'publish audit log save');
+  return fromRow(data);
 }
 
-module.exports = { append, recent, file: FILE };
+async function recent(limit = 100) {
+  const safeLimit = Math.max(1, Math.min(Number(limit) || 100, 500));
+  const { data, error } = await getSupabaseClient()
+    .from('publish_logs')
+    .select('at,trigger,status,title,company,source_url,message_id,channel_message_id,dm_message_id,dm_status')
+    .order('at', { ascending: false })
+    .limit(safeLimit);
+  requireNoError(error, 'publish audit log read');
+  return (data || []).map(fromRow);
+}
+
+module.exports = { append, recent };

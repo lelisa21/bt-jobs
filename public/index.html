@@ -16,6 +16,7 @@
       <span>BikatTech<span class="brand-light"> Jobs</span></span>
     </a>
     <nav class="header-actions" aria-label="BikatTech links">
+      <a class="feed-link" href="./channel.html">Job feed</a>
       <a class="studio-link" href="https://bikatech-cv-studio.vercel.app/" target="_blank" rel="noopener noreferrer">Build your CV ↗</a>
       <a class="channel-link" href="https://t.me/BikatTech" target="_blank" rel="noopener noreferrer">Telegram channel ↗</a>
     </nav>
@@ -88,6 +89,10 @@
         <h3>Overview</h3>
         <p id="detail-overview"></p>
       </section>
+      <section id="job-facts-section" class="detail-section" hidden>
+        <h3>Job details</h3>
+        <dl id="job-facts" class="job-facts"></dl>
+      </section>
       <section id="responsibilities-section" class="detail-section" hidden>
         <h3>Responsibilities</h3>
         <ul id="detail-responsibilities"></ul>
@@ -103,19 +108,14 @@
         <div id="apply-contacts" class="contact-links"></div>
         <a id="apply-link" class="primary-button" target="_blank" rel="noopener noreferrer">View application</a>
       </section>
-      <section class="cv-detail-section">
-        <div>
-          <p class="eyebrow">CV STUDIO</p>
-          <h3>Ready your application.</h3>
-          <p>Build or improve your CV for this role in English, Amharic, or Afaan Oromo.</p>
-        </div>
-        <a class="studio-button" href="https://bikatech-cv-studio.vercel.app/builder" target="_blank" rel="noopener noreferrer">Open CV Studio ↗</a>
-      </section>
       <section class="detail-section">
         <h3>Original listing</h3>
         <ul id="source-links"></ul>
       </section>
-      <p id="detail-deadline" class="detail-deadline"></p>
+      <section id="job-tags-section" class="detail-section" hidden>
+        <h3>Topics</h3>
+        <div id="job-tags" class="job-tags"></div>
+      </section>
     </div>
   </dialog>
 

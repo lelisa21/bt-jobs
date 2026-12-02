@@ -3,17 +3,27 @@ const { runOnce } = require('../src/jobs/pipeline');
 const store = require('../src/storage/seen-store');
 
 (async () => {
-  const seedOnly = cfg.seedFirstRun && store.isEmpty() && !cfg.dryRun;
-
-  if (!cfg.postingEnabled && !cfg.dryRun && !seedOnly) {
-    console.log('Posting is disabled and first-run seeding is complete; skipping without consuming listings.');
+  if (!cfg.postingEnabled && !cfg.dryRun && !cfg.telegramDmEnabled) {
+    console.log('Posting is disabled; skipping without consuming listings.');
     return;
   }
 
   cfg.validate({
     needTelegram: cfg.postingEnabled,
-    needGemini: !seedOnly,
+    needGemini: false,
     needAdmin: false,
+    needDm: cfg.postingEnabled && cfg.telegramDmEnabled,
+    needDatabase: !cfg.dryRun,
+  });
+
+  const pendingDms = cfg.dryRun ? [] : await store.pendingDirectMessages();
+
+  cfg.validate({
+    needTelegram: cfg.postingEnabled || pendingDms.length > 0,
+    needGemini: false,
+    needAdmin: false,
+    needDm: pendingDms.length > 0 || (cfg.postingEnabled && cfg.telegramDmEnabled),
+    needDatabase: !cfg.dryRun,
   });
 
   const stats = await runOnce('github-actions');

@@ -1,49 +1,40 @@
+const { Bot } = require('grammy');
 const cfg = require('../config');
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function createTelegramClient(settings = cfg, baseFetch = fetch) {
   if (!settings.botToken) throw new Error('TELEGRAM_BOT_TOKEN is required');
-  const baseUrl = `https://api.telegram.org/bot${settings.botToken}`;
+  const bot = new Bot(settings.botToken, { client: { baseFetch } });
 
-  async function api(method, body = {}) {
+  async function request(operation) {
     let lastError;
     for (let attempt = 0; attempt < 5; attempt++) {
       try {
-        const res = await baseFetch(`${baseUrl}/${method}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
-          signal: AbortSignal.timeout(20000),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (data.ok) return data.result;
-        const retryAfter = Number(data.parameters && data.parameters.retry_after) || 5;
-        if (data.error_code === 429) {
+        return await operation();
+      } catch (error) {
+        lastError = error;
+        const status = Number(error.error_code || error.statusCode || 0);
+        const retryAfter = Number(error.parameters && error.parameters.retry_after) || 5;
+        if (status === 429) {
           await sleep((retryAfter + 1) * 1000);
           continue;
         }
-        if (data.error_code >= 500) {
+        if (status >= 500 || /fetch failed|network|ECONN|ENOTFOUND|ETIMEDOUT/i.test(error.message)) {
           await sleep(5000 * (attempt + 1));
           continue;
         }
-        throw new Error(`Telegram ${data.error_code || res.status}: ${data.description || 'request failed'}`);
-      } catch (err) {
-        lastError = err;
-        if (err && err.type === 'AbortError') await sleep(3000 * (attempt + 1));
-        else if (/fetch failed|network|ECONN|ENOTFOUND|ETIMEDOUT/i.test(err.message)) {
-          await sleep(3000 * (attempt + 1));
-        } else throw err;
+        throw new Error(`Telegram request failed: ${error.description || error.message}`, { cause: error });
       }
     }
-    throw new Error(`Telegram API failed after retries: ${lastError && lastError.message}`);
-  }
-
-  async function getChat() {
-    return api('getChat', { chat_id: settings.channelId });
+    throw new Error(`Telegram request failed after retries: ${lastError && (lastError.description || lastError.message)}`);
   }
 
   async function getBot() {
-    return api('getMe');
+    return request(() => bot.api.getMe());
+  }
+
+  async function getChat(chatId = settings.channelId) {
+    return request(() => bot.api.getChat(chatId));
   }
 
   async function checkChannelAdmin() {
@@ -52,11 +43,11 @@ function createTelegramClient(settings = cfg, baseFetch = fetch) {
     let member = null;
     let administratorList = null;
     try {
-      administratorList = await api('getChatAdministrators', { chat_id: settings.channelId });
+      administratorList = await request(() => botApi.getChatAdministrators(settings.channelId));
       member = administratorList.find((entry) => entry.user && entry.user.id === bot.id);
     } catch (err) {
       try {
-        member = await api('getChatMember', { chat_id: settings.channelId, user_id: bot.id });
+        member = await request(() => botApi.getChatMember(settings.channelId, bot.id));
       } catch (memberErr) {
         throw new Error(`Bot @${bot.username || bot.id} could not be verified as an administrator of ${chat.title || settings.channelId}. Remove and re-add the bot with Post Messages permission, then retry.`);
       }
@@ -70,20 +61,32 @@ function createTelegramClient(settings = cfg, baseFetch = fetch) {
     return { bot, chat, member };
   }
 
-  async function sendPost({ text, buttons, html = true }) {
-    if (typeof text !== 'string' || !text.trim()) throw new Error('Telegram message text is empty');
-    if (text.length > 4096) throw new Error(`Telegram message is ${text.length} characters; maximum is 4096`);
-    const body = {
-      chat_id: settings.channelId,
-      text,
-      disable_web_page_preview: true,
-    };
-    if (html) body.parse_mode = 'HTML';
-    if (buttons) body.reply_markup = buttons;
-    return api('sendMessage', body);
+  async function checkDirectChat() {
+    if (!settings.telegramDmChatId) throw new Error('TELEGRAM_DM_CHAT_ID is required to verify the private chat');
+    if (!/^\d+$/.test(String(settings.telegramDmChatId))) {
+      throw new Error('TELEGRAM_DM_CHAT_ID must be the numeric ID of a private Telegram chat');
+    }
+    const chat = await getChat(settings.telegramDmChatId);
+    if (chat.type !== 'private') {
+      throw new Error('TELEGRAM_DM_CHAT_ID must refer to a private Telegram chat');
+    }
+    return chat;
   }
 
-  return { api, getBot, getChat, checkChannelAdmin, sendPost };
+  async function sendPost({ text, buttons, html = true, chatId = settings.channelId }) {
+    if (typeof text !== 'string' || !text.trim()) throw new Error('Telegram message text is empty');
+    if (text.length > 4096) throw new Error(`Telegram message is ${text.length} characters; maximum is 4096`);
+    if (chatId === undefined || chatId === null || !String(chatId).trim()) {
+      throw new Error('Telegram chat ID is required');
+    }
+    const options = { link_preview_options: { is_disabled: true } };
+    if (html) options.parse_mode = 'HTML';
+    if (buttons) options.reply_markup = buttons;
+    return request(() => botApi.sendMessage(chatId, text, options));
+  }
+
+  const botApi = bot.api;
+  return { bot, getBot, getChat, checkChannelAdmin, checkDirectChat, sendPost };
 }
 
 let defaultClient;
@@ -102,4 +105,5 @@ module.exports = {
   createTelegramClient,
   sendPost: (payload) => getDefaultClient().sendPost(payload),
   checkChannelAdmin: () => getDefaultClient().checkChannelAdmin(),
+  checkDirectChat: () => getDefaultClient().checkDirectChat(),
 };

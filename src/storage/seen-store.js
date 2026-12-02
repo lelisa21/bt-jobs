@@ -1,68 +1,116 @@
-// Tiny JSON store for "already seen" keys. Atomic writes, auto-pruning.
-const fs = require('fs');
-const path = require('path');
 const cfg = require('../config');
+const { getSupabaseClient, requireNoError } = require('../integrations/supabase');
 
-const FILE = path.join(cfg.dataDir, 'seen.json');
-const MAX_AGE_MS = 120 * 24 * 3600 * 1000;
-let db = null;
-
-function load() {
-  if (db) return db;
-  fs.mkdirSync(cfg.dataDir, { recursive: true });
-  let contents;
-  try {
-    contents = fs.readFileSync(FILE, 'utf8');
-  } catch (err) {
-    if (err.code !== 'ENOENT') {
-      throw new Error(`Unable to read seen store at ${FILE}: ${err.message}`, { cause: err });
-    }
-    db = { seen: {} };
-    return db;
-  }
-
-  try {
-    db = JSON.parse(contents);
-  } catch (err) {
-    throw new Error(`Invalid JSON in seen store at ${FILE}: ${err.message}`, { cause: err });
-  }
-  if (!db || typeof db !== 'object' || Array.isArray(db) ||
-      !db.seen || typeof db.seen !== 'object' || Array.isArray(db.seen)) {
-    db = null;
-    throw new Error(`Invalid seen store format at ${FILE}: expected an object with a "seen" object`);
-  }
-
-  const cutoff = Date.now() - MAX_AGE_MS;
-  for (const [k, v] of Object.entries(db.seen)) {
-    if (!v || typeof v !== 'object' || !Number.isFinite(v.at)) {
-      db = null;
-      throw new Error(`Invalid seen store entry "${k}" at ${FILE}`);
-    }
-    if (v.at < cutoff) delete db.seen[k];
-  }
-  return db;
+async function has(key) {
+  return Boolean(await get(key));
 }
 
-function save(nextDb) {
-  const tmp = FILE + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(nextDb));
-  fs.renameSync(tmp, FILE);
-  db = nextDb;
+async function get(key) {
+  if (cfg.dryRun && !cfg.supabaseConfigured) return false;
+  const { data, error } = await getSupabaseClient()
+    .from('seen_listings')
+    .select('key,status,title,source_url,metadata,channel_message_id,dm_message_id')
+    .eq('key', key)
+    .maybeSingle();
+  requireNoError(error, 'seen-listing lookup');
+  return data || null;
+}
+
+async function hasMany(keys) {
+  if (!keys.length) return new Set();
+  if (cfg.dryRun && !cfg.supabaseConfigured) return new Set();
+  const { data, error } = await getSupabaseClient()
+    .from('seen_listings')
+    .select('key')
+    .in('key', keys);
+  requireNoError(error, 'seen-listing lookup');
+  return new Set((data || []).map((row) => row.key));
+}
+
+async function mark(key, meta = {}) {
+  if (cfg.dryRun) return;
+  const { error } = await getSupabaseClient()
+    .from('seen_listings')
+    .upsert({
+      key,
+      status: meta.status || 'seen',
+      title: meta.title || null,
+      source_url: meta.sourceUrl || null,
+      published_at: meta.publishedAt || null,
+      dm_pending: meta.dmPending === true,
+      dm_text: meta.dmText || null,
+      dm_buttons: meta.dmButtons || null,
+      channel_message_id: meta.channelMessageId || null,
+      dm_message_id: meta.dmMessageId || null,
+      metadata: meta,
+      updated_at: new Date().toISOString(),
+    }, { onConflict: 'key' });
+  requireNoError(error, 'seen-listing save');
+}
+
+async function pendingDirectMessages() {
+  if (cfg.dryRun) return [];
+  const { data, error } = await getSupabaseClient()
+    .from('seen_listings')
+    .select('key,title,source_url,dm_text,dm_buttons,channel_message_id,dm_message_id,metadata')
+    .eq('dm_pending', true)
+    .order('updated_at', { ascending: true });
+  requireNoError(error, 'pending private-delivery lookup');
+  return (data || []).map((row) => ({
+    key: row.key,
+    entry: {
+      title: row.title,
+      sourceUrl: row.source_url,
+      dmText: row.dm_text,
+      dmButtons: row.dm_buttons,
+      channelMessageId: row.channel_message_id,
+      dmMessageId: row.dm_message_id,
+      dmPending: true,
+      ...(row.metadata || {}),
+    },
+  }));
+}
+
+async function pendingChannelPosts() {
+  if (cfg.dryRun) return [];
+  const { data, error } = await getSupabaseClient()
+    .from('seen_listings')
+    .select('key,title,source_url,channel_message_id,metadata')
+    .eq('status', 'channel-posting')
+    .like('key', 'u:%')
+    .order('updated_at', { ascending: true });
+  requireNoError(error, 'pending channel-delivery lookup');
+  return (data || []).map((row) => ({
+    key: row.key,
+    entry: {
+      title: row.title,
+      sourceUrl: row.source_url,
+      channelMessageId: row.channel_message_id,
+      ...(row.metadata || {}),
+    },
+  }));
+}
+
+async function acquireAutomationLock(owner, leaseSeconds = 1800) {
+  const { data, error } = await getSupabaseClient()
+    .rpc('acquire_automation_lock', { p_owner: owner, p_lease_seconds: leaseSeconds });
+  requireNoError(error, 'automation lock acquisition');
+  return data === true;
+}
+
+async function releaseAutomationLock(owner) {
+  const { error } = await getSupabaseClient()
+    .rpc('release_automation_lock', { p_owner: owner });
+  requireNoError(error, 'automation lock release');
 }
 
 module.exports = {
-  has: (key) => key in load().seen,
-  isEmpty: () => Object.keys(load().seen).length === 0,
-  mark(key, meta = {}) {
-    if (cfg.dryRun) return; // dry runs never persist anything
-    const current = load();
-    save({ ...current, seen: { ...current.seen, [key]: { at: Date.now(), ...meta } } });
-  },
-  markMany(keys, meta = {}) {
-    if (cfg.dryRun) return;
-    const current = load();
-    const seen = { ...current.seen };
-    for (const k of keys) seen[k] = { at: Date.now(), ...meta };
-    save({ ...current, seen });
-  },
+  has,
+  get,
+  hasMany,
+  mark,
+  pendingDirectMessages,
+  pendingChannelPosts,
+  acquireAutomationLock,
+  releaseAutomationLock,
 };

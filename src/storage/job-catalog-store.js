@@ -1,54 +1,14 @@
 const fs = require('fs');
 const path = require('path');
 const cfg = require('../config');
+const { getSupabaseClient, requireNoError } = require('../integrations/supabase');
 
-const FILE = cfg.catalogFile;
-let db = null;
-
-function validateCatalog(value) {
-  if (!value || typeof value !== 'object' || value.version !== 1 || !Array.isArray(value.jobs)) {
-    throw new Error(`Invalid job catalog at ${FILE}: expected version 1 and a jobs array`);
-  }
-  for (const job of value.jobs) {
-    if (!job || typeof job !== 'object' || typeof job.id !== 'string' ||
-        typeof job.title !== 'string' || !Array.isArray(job.sources) ||
-        typeof job.lastSeenAt !== 'string' || !Number.isFinite(Date.parse(job.lastSeenAt))) {
-      throw new Error(`Invalid job record in catalog at ${FILE}`);
-    }
-  }
-  return value;
-}
-
-function load() {
-  if (db) return db;
-  let contents;
-  try {
-    contents = fs.readFileSync(FILE, 'utf8');
-  } catch (err) {
-    if (err.code !== 'ENOENT') {
-      throw new Error(`Unable to read job catalog at ${FILE}: ${err.message}`, { cause: err });
-    }
-    db = { version: 1, jobs: [] };
-    return db;
-  }
-
-  let parsed;
-  try {
-    parsed = JSON.parse(contents);
-  } catch (err) {
-    throw new Error(`Invalid JSON in job catalog at ${FILE}: ${err.message}`, { cause: err });
-  }
-  db = validateCatalog(parsed);
-  return db;
-}
-
-function save(nextDb) {
-  fs.mkdirSync(path.dirname(FILE), { recursive: true });
-  const tmp = FILE + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(nextDb, null, 2) + '\n');
-  fs.renameSync(tmp, FILE);
-  db = nextDb;
-}
+const COLUMNS = [
+  'id', 'title', 'company', 'location', 'job_type', 'work_arrangement', 'qualification', 'experience',
+  'vacancies', 'salary_benefits', 'deadline', 'deadline_iso', 'published_at', 'overview', 'application_location',
+  'responsibilities', 'requirements', 'extra_sections', 'apply', 'hashtags', 'sources',
+  'first_seen_at', 'last_seen_at', 'updated_at',
+].join(',');
 
 function mergeSources(existing = [], incoming = []) {
   const byUrl = new Map();
@@ -63,47 +23,122 @@ function mergeSources(existing = [], incoming = []) {
   return [...byUrl.values()];
 }
 
-function upsert(record) {
-  const current = load();
-  const index = current.jobs.findIndex((job) => job.id === record.id);
-  const existing = index === -1 ? null : current.jobs[index];
+function toRow(record, existing) {
   const now = new Date().toISOString();
-  const saved = {
-    ...existing,
-    ...record,
+  return {
+    id: record.id,
+    title: record.title,
+    company: record.company || null,
+    location: record.location || null,
+    job_type: record.jobType || null,
+    work_arrangement: record.workArrangement || null,
+    qualification: record.qualification || null,
+    experience: record.experience || null,
+    vacancies: record.vacancies || null,
+    salary_benefits: record.salaryBenefits || null,
+    deadline: record.deadline || null,
+    deadline_iso: record.deadlineIso || null,
+    published_at: record.publishedAt || null,
+    overview: record.overview || null,
+    application_location: record.applicationLocation || null,
+    responsibilities: record.responsibilities || [],
+    requirements: record.requirements || [],
+    extra_sections: record.extraSections || [],
+    apply: record.apply || {},
+    hashtags: record.hashtags || [],
     sources: mergeSources(existing && existing.sources, record.sources),
-    firstSeenAt: existing ? existing.firstSeenAt : record.firstSeenAt || now,
-    lastSeenAt: now,
-    updatedAt: now,
+    first_seen_at: existing ? existing.first_seen_at : record.firstSeenAt || now,
+    last_seen_at: record.lastSeenAt || now,
+    updated_at: now,
   };
-  const jobs = [...current.jobs];
-  if (index === -1) jobs.push(saved);
-  else jobs[index] = saved;
-  save({ version: 1, jobs });
-  return { created: index === -1, job: saved };
 }
 
-function touchSourceListings(sourceName, items) {
-  const current = load();
-  const urls = new Set(items.map((item) => item.url));
-  let changed = false;
-  const now = new Date().toISOString();
-  const jobs = current.jobs.map((job) => {
-    const matches = job.sources.some((source) => source.name === sourceName && urls.has(source.url));
-    if (!matches) return job;
-    changed = true;
-    return { ...job, lastSeenAt: now };
-  });
-  if (changed) save({ version: 1, jobs });
-  return changed;
+function fromRow(row) {
+  return {
+    id: row.id,
+    title: row.title,
+    company: row.company,
+    location: row.location,
+    jobType: row.job_type,
+    workArrangement: row.work_arrangement,
+    qualification: row.qualification,
+    experience: row.experience,
+    vacancies: row.vacancies,
+    salaryBenefits: row.salary_benefits,
+    deadline: row.deadline,
+    deadlineIso: row.deadline_iso,
+    publishedAt: row.published_at,
+    overview: row.overview,
+    applicationLocation: row.application_location,
+    responsibilities: row.responsibilities || [],
+    requirements: row.requirements || [],
+    extraSections: row.extra_sections || [],
+    apply: row.apply || {},
+    hashtags: row.hashtags || [],
+    sources: row.sources || [],
+    firstSeenAt: row.first_seen_at,
+    lastSeenAt: row.last_seen_at,
+    updatedAt: row.updated_at,
+  };
 }
 
-function list() {
-  return [...load().jobs].sort((a, b) => b.lastSeenAt.localeCompare(a.lastSeenAt));
+async function writePublicSnapshot() {
+  const data = await fetchAllRows('public job catalog export');
+
+  fs.mkdirSync(path.dirname(cfg.catalogFile), { recursive: true });
+  const temporary = `${cfg.catalogFile}.tmp`;
+  fs.writeFileSync(temporary, JSON.stringify({
+    version: 1,
+    jobs: (data || []).map(fromRow),
+  }, null, 2) + '\n');
+  fs.renameSync(temporary, cfg.catalogFile);
 }
 
-function findById(id) {
-  return load().jobs.find((job) => job.id === id) || null;
+async function fetchAllRows(operation) {
+  const client = getSupabaseClient();
+  const rows = [];
+  const pageSize = 1000;
+  for (let offset = 0; ; offset += pageSize) {
+    const { data, error } = await client
+      .from('jobs')
+      .select(COLUMNS)
+      .order('last_seen_at', { ascending: false })
+      .range(offset, offset + pageSize - 1);
+    requireNoError(error, operation);
+    rows.push(...(data || []));
+    if (!data || data.length < pageSize) break;
+  }
+  return rows;
 }
 
-module.exports = { upsert, touchSourceListings, list, findById };
+async function upsert(record) {
+  const client = getSupabaseClient();
+  const { data: existing, error: lookupError } = await client
+    .from('jobs')
+    .select('id,sources,first_seen_at')
+    .eq('id', record.id)
+    .maybeSingle();
+  requireNoError(lookupError, 'job catalog lookup');
+
+  const row = toRow(record, existing);
+  const { error } = await client.from('jobs').upsert(row, { onConflict: 'id' });
+  requireNoError(error, 'job catalog save');
+  await writePublicSnapshot();
+  return { created: !existing, job: fromRow(row) };
+}
+
+async function list() {
+  return (await fetchAllRows('job catalog read')).map(fromRow);
+}
+
+async function findById(id) {
+  const { data, error } = await getSupabaseClient()
+    .from('jobs')
+    .select(COLUMNS)
+    .eq('id', id)
+    .maybeSingle();
+  requireNoError(error, 'job catalog lookup');
+  return data ? fromRow(data) : null;
+}
+
+module.exports = { upsert, list, findById };

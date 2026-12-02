@@ -30,6 +30,33 @@
     }
   }
 
+  function directApplicationUrl(value, listingUrl) {
+    const url = safeHttpUrl(value);
+    if (!url) return null;
+    const parsed = new URL(url);
+    const pathname = parsed.pathname.toLowerCase();
+    if (/(?:^|\/)(?:career-guide|career-advice|help|faq|login|log-in|signin|sign-in|signup|sign-up|register)(?:\/|$)/i.test(pathname)) return null;
+    if (/(?:^|\/)(?:me|my|account|user)\/(?:applications?|profile)(?:\/|$)/i.test(pathname)) return null;
+    const listing = safeHttpUrl(listingUrl);
+    if (listing) {
+      const source = new URL(listing);
+      const clean = (candidate) => {
+        candidate.hash = '';
+        return candidate.href.replace(/\/$/, '');
+      };
+      if (clean(new URL(url)) === clean(source)) return null;
+    }
+    const formHost = /(?:^|\.)(?:forms\.gle|docs\.google\.com|forms\.office\.com|typeform\.com|jotform\.com)$/i.test(parsed.hostname);
+    const jobQuery = [...parsed.searchParams.keys()].some((key) => /^(?:job|jobid|job_id|listing|listingid|vacancy|vacancyid|position|positionid|application|applicationid|id)$/i.test(key));
+    const segments = pathname.split('/').filter(Boolean);
+    const applicationIndex = segments.findIndex((segment) => /^(?:job[-_]?application|application[-_]?form|apply[-_]?now)$/.test(segment));
+    const applyIndex = segments.findIndex((segment) => segment === 'apply');
+    const specificPath = (applicationIndex >= 0 && segments.length > applicationIndex + 1) ||
+      (applyIndex >= 0 && (segments.length > applyIndex + 1 ||
+        (applyIndex >= 2 && /^(?:jobs?|vacancies|positions)$/.test(segments[applyIndex - 2]))));
+    return formHost || jobQuery || specificPath ? url : null;
+  }
+
   function isCurrent(job) {
     const today = new Date().toISOString().slice(0, 10);
     if (job.deadlineIso && job.deadlineIso < today) return false;
@@ -67,6 +94,7 @@
 
     const meta = element('div', 'job-meta');
     addMeta(meta, job.location);
+    addMeta(meta, job.workArrangement);
     addMeta(meta, job.experience);
     addMeta(meta, job.qualification);
     if (meta.childElementCount) card.append(meta);
@@ -98,6 +126,28 @@
     const overviewSection = $('#overview-section');
     overviewSection.hidden = !job.overview;
     $('#detail-overview').textContent = job.overview || '';
+    const facts = [
+      ['Location', job.location],
+      ['Employment type', job.jobType],
+      ['Work arrangement', job.workArrangement],
+      ['Qualification', job.qualification],
+      ['Experience', job.experience],
+      ['Vacancies', job.vacancies],
+      ['Salary & benefits', job.salaryBenefits],
+      ['Application deadline', job.deadline],
+      ['Published', job.publishedAt],
+      ['Application location', job.applicationLocation],
+      ['Application method', job.apply && job.apply.method],
+    ].filter(([, value]) => value !== null && value !== undefined && String(value).trim());
+    const factsList = $('#job-facts');
+    factsList.replaceChildren();
+    for (const [label, value] of facts) {
+      factsList.append(
+        element('dt', '', label),
+        element('dd', '', value)
+      );
+    }
+    $('#job-facts-section').hidden = facts.length === 0;
     fillList($('#detail-responsibilities'), job.responsibilities);
     fillList($('#detail-requirements'), job.requirements);
 
@@ -113,7 +163,8 @@
     extra.hidden = extra.childElementCount === 0;
 
     const apply = job.apply || {};
-    $('#apply-instructions').textContent = apply.instructions || 'See the original listing for application instructions.';
+    $('#apply-instructions').textContent = apply.instructions ||
+      'No application instructions were extracted. Review the original listing before applying.';
     const contacts = $('#apply-contacts');
     contacts.replaceChildren();
     for (const email of apply.emails || []) {
@@ -127,12 +178,13 @@
       contacts.append(link);
     }
     const applyLink = $('#apply-link');
-    const directApplyUrl = safeHttpUrl(apply.url);
-    const applyUrl = directApplyUrl || safeHttpUrl(job.sources && job.sources[0] && job.sources[0].url);
+    const sourceUrl = job.sources && job.sources[0] && job.sources[0].url;
+    const directApplyUrl = directApplicationUrl(apply.url, sourceUrl);
+    const applyUrl = directApplyUrl || safeHttpUrl(sourceUrl);
     applyLink.hidden = !applyUrl;
     if (applyUrl) {
       applyLink.href = applyUrl;
-      applyLink.textContent = directApplyUrl ? 'Apply now' : 'View original application instructions';
+      applyLink.textContent = directApplyUrl ? 'Apply now' : 'View job details and application instructions';
     }
 
     const sourceList = $('#source-links');
@@ -148,7 +200,12 @@
       item.append(link);
       sourceList.append(item);
     }
-    $('#detail-deadline').textContent = job.deadline ? `Application deadline: ${job.deadline}` : '';
+    const tags = $('#job-tags');
+    tags.replaceChildren();
+    for (const value of job.hashtags || []) {
+      tags.append(element('span', 'job-tag', `#${String(value).replace(/^#/, '')}`));
+    }
+    $('#job-tags-section').hidden = tags.childElementCount === 0;
 
     if (!elements.dialog.open) elements.dialog.showModal();
     if (updateAddress) {
@@ -164,8 +221,11 @@
     const type = elements.type.value;
     return jobs.filter((job) => {
       const text = [
-        job.title, job.company, job.location, job.overview,
+        job.title, job.company, job.location, job.jobType, job.workArrangement,
+        job.qualification, job.experience, job.vacancies, job.salaryBenefits,
+        job.overview, job.applicationLocation,
         ...(job.requirements || []), ...(job.responsibilities || []),
+        ...(job.extraSections || []).flatMap((section) => [section.heading, ...(section.items || [])]),
       ].filter(Boolean).join(' ').toLocaleLowerCase();
       return (!query || text.includes(query)) &&
         (!location || String(job.location || '').toLocaleLowerCase().includes(location)) &&

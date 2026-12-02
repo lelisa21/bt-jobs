@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0c1524">
+  <meta name="description" content="Browse the latest technology job posts in the BikatTech Jobs feed.">
+  <title>Job feed | BikatTech Jobs</title>
+  <link rel="stylesheet" href="./styles.css">
+  <script src="./channel.js" defer></script>
+</head>
+<body>
+  <header class="site-header">
+    <a class="brand" href="./" aria-label="BikatTech Jobs home">
+      <span class="brand-mark" aria-hidden="true">B</span>
+      <span>BikatTech<span class="brand-light"> Jobs</span></span>
+    </a>
+    <nav class="header-actions" aria-label="BikatTech links">
+      <a class="feed-link" href="./">Browse all jobs</a>
+      <a class="channel-link" href="https://t.me/BikatTech" target="_blank" rel="noopener noreferrer">Telegram channel ↗</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero channel-hero">
+      <p class="eyebrow">BIKATTECH · JOB FEED</p>
+      <h1>Opportunities, in one place.</h1>
+      <p class="hero-copy">Browse current technology jobs and open any post for the complete listing and application details.</p>
+      <p id="feed-updated" class="catalog-updated" aria-live="polite">Loading the latest posts…</p>
+    </section>
+
+    <section class="results-section channel-results" aria-labelledby="feed-heading">
+      <div class="results-heading">
+        <div>
+          <p class="eyebrow">LATEST LISTINGS</p>
+          <h2 id="feed-heading">Job feed</h2>
+        </div>
+        <p id="feed-count" class="result-count" aria-live="polite"></p>
+      </div>
+      <p id="feed-status" class="status-message" role="status"></p>
+      <div id="feed-list" class="job-grid"></div>
+      <p class="feed-note">This page shows listings from the BikatTech website catalog. Telegram publishing is managed separately.</p>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <p>Listings link to their original sources. Always confirm details with the employer before applying.</p>
+    <a href="https://t.me/BikatTech" target="_blank" rel="noopener noreferrer">Follow BikatTech on Telegram</a>
+  </footer>
+</body>
+</html>

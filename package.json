@@ -4,20 +4,29 @@
   "description": "Searchable Ethiopian technology jobs portal with automated collection and optional Telegram publishing.",
   "main": "src/server.js",
   "private": true,
-  "engines": { "node": ">=20.18.1" },
+  "engines": {
+    "node": ">=20.18.1"
+  },
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
-    "test-source": "node scripts/test-source.js",
+    "test": "node --test",
     "check-channel": "node scripts/check-channel.js",
     "run-automation": "node scripts/run-automation.js",
+    "refresh-catalog": "node scripts/refresh-catalog.js",
     "build:site": "node scripts/build-site.js",
-    "test": "node --test test/store.test.js test/pipeline.test.js test/job-catalog.test.js test/web.test.js test/format.test.js"
+    "migrate": "node scripts/migrate.js"
   },
   "dependencies": {
     "@google/genai": "^1.0.0",
+    "@supabase/supabase-js": "^2.119.2",
+    "axios": "^1.21.1",
     "cheerio": "^1.0.0",
     "dotenv": "^16.4.5",
-    "express": "^4.21.2"
+    "express": "^4.21.2",
+    "grammy": "^1.48.0",
+    "node-cron": "^4.6.0",
+    "pg": "^8.23.1",
+    "rss-parser": "^3.13.0"
   }
 }
