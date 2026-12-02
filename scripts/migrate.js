@@ -59,8 +59,14 @@ async function verifySchema(client) {
       to_regclass('public.runs') is not null as runs,
       to_regclass('public.run_events') is not null as run_events,
       to_regprocedure('public.claim_opportunity_for_publish(jsonb)') is not null as claim_opportunity,
+      to_regclass('public.delivery_claims') is not null as delivery_claims,
+      to_regprocedure('public.claim_delivery(text,text,integer)') is not null as claim_delivery,
+      to_regprocedure('public.release_delivery(text,text)') is not null as release_delivery,
       to_regprocedure('public.acquire_automation_lock(text,integer)') is not null as acquire_lock,
-      to_regprocedure('public.release_automation_lock(text)') is not null as release_lock
+      to_regprocedure('public.release_automation_lock(text)') is not null as release_lock,
+      to_regprocedure('public.acquire_named_automation_lock(text,text,integer)') is not null as acquire_named_lock,
+      to_regprocedure('public.release_named_automation_lock(text,text)') is not null as release_named_lock,
+      exists (select 1 from information_schema.columns where table_schema='public' and table_name='sources' and column_name='next_run_at') as source_next_run
   `);
   const missing = Object.entries(rows[0] || {})
     .filter(([, exists]) => !exists)

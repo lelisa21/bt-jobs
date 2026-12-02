@@ -159,7 +159,7 @@ async function robotsPolicy(url) {
   return value;
 }
 
-async function getResponse(url, { respectRobots = true, conditional = false, minDelay = MIN_HOST_DELAY_MS } = {}) {
+async function getResponse(url, { respectRobots = true, conditional = false, minDelay = MIN_HOST_DELAY_MS, headers: customHeaders = {} } = {}) {
   const parsed = new URL(url);
   if (respectRobots) {
     const policy = await robotsPolicy(url);
@@ -168,7 +168,7 @@ async function getResponse(url, { respectRobots = true, conditional = false, min
     }
   }
   const cached = responseCache.get(url);
-  const headers = {};
+  const headers = { ...customHeaders };
   if (conditional && cached && cached.etag) headers['If-None-Match'] = cached.etag;
   if (conditional && cached && cached.lastModified) headers['If-Modified-Since'] = cached.lastModified;
   const response = await request(url, headers, { minDelay, respectRobots });
@@ -274,6 +274,50 @@ async function listRss(source, xml) {
   }).filter(Boolean);
 }
 
+function pathValue(value, path) {
+  if (!path) return value;
+  const parts = String(path).replace(/\[(\d+)\]/g, '.$1').split('.').filter(Boolean);
+  return parts.reduce((current, part) => current == null ? undefined : current[part], value);
+}
+
+function listApi(source, body) {
+  let payload;
+  try { payload = JSON.parse(body); } catch (error) { throw new Error(`API source returned invalid JSON: ${error.message}`); }
+  const mapping = source.config || source;
+  const records = pathValue(payload, mapping.itemsPath || mapping.items_path) || (Array.isArray(payload) ? payload : []);
+  if (!Array.isArray(records)) throw new Error('API source itemsPath must resolve to an array');
+  return records.map((record) => {
+    const rawUrl = pathValue(record, mapping.urlPath || mapping.url_path || 'url') || pathValue(record, 'link');
+    const url = rawUrl && absolute(rawUrl, source.url);
+    if (!url) return null;
+    const rawText = pathValue(record, mapping.textPath || mapping.text_path || 'description') || '';
+    const applyUrl = pathValue(record, mapping.applyUrlPath || mapping.apply_url_path);
+    return {
+      url: url.toString(),
+      title: clean(pathValue(record, mapping.titlePath || mapping.title_path || 'title') || ''),
+      text: clean(typeof rawText === 'string' ? rawText : JSON.stringify(rawText)),
+      publishedAt: pathValue(record, mapping.publishedAtPath || mapping.published_at_path || 'publishedAt') || null,
+      candidates: applyUrl ? [`"API application URL" -> ${new URL(applyUrl, source.url).toString()}`] : [],
+    };
+  }).filter(Boolean);
+}
+
+function listSitemap(source, xml) {
+  const $ = cheerio.load(xml, { xmlMode: true });
+  const pattern = source.linkPattern ? new RegExp(source.linkPattern) : null;
+  const items = [];
+  $('urlset > url, sitemapindex > sitemap').each((_, element) => {
+    const loc = clean($(element).children('loc').first().text());
+    const url = loc && absolute(loc, source.url);
+    if (!url || (pattern && !pattern.test(url.pathname + url.search))) return;
+    const titleNode = $(element).children('title').first().text();
+    const lastmod = $(element).children('lastmod').first().text() || null;
+    const lastSegment = url.pathname.split('/').filter(Boolean).pop() || url.hostname;
+    items.push({ url: url.toString(), title: clean(titleNode || decodeURIComponent(lastSegment).replace(/[-_]+/g, ' ')), text: '', publishedAt: lastmod });
+  });
+  return items;
+}
+
 function listTelegram(source, html) {
   const m = source.url.match(/t\.me\/(?:s\/)?([A-Za-z0-9_]+)/);
   if (!m) throw new Error(`Bad telegram url: ${source.url}`);
@@ -303,9 +347,25 @@ async function listItems(source) {
     respectRobots: source.respect_robots !== false && source.respectRobots !== false,
     conditional: true,
     minDelay: Number.isFinite(source.min_request_delay_ms) ? source.min_request_delay_ms : MIN_HOST_DELAY_MS,
+    headers: source.headers || source.config && source.config.headers || {},
   });
   if (response.unchanged) return Object.assign([], { unchanged: true });
   const body = response.data;
+  if (source.type === 'api') return listApi(source, body);
+  if (source.type === 'sitemap') {
+    const entries = listSitemap(source, body);
+    if (!/<sitemapindex\b/i.test(body)) return entries;
+    const nested = [];
+    for (const entry of entries.slice(0, 20)) {
+      const nestedXml = await get(entry.url, {
+        respectRobots: source.respect_robots !== false,
+        minDelay: Number.isFinite(source.min_request_delay_ms) ? source.min_request_delay_ms : MIN_HOST_DELAY_MS,
+        headers: source.headers || source.config && source.config.headers || {},
+      });
+      nested.push(...listSitemap(source, nestedXml));
+    }
+    return nested;
+  }
   const type = source.type || (/<(rss|feed)[\s>]/i.test(body.slice(0, 2000)) ? 'rss' : 'html');
   if (type === 'rss') return listRss(source, body);
   if (type === 'telegram') return listTelegram(source, body);
@@ -590,11 +650,22 @@ async function fetchDetail(source, item) {
       publishedAt: item.publishedAt || null,
     };
   }
+  if (source.type === 'api' && item.text) {
+    return {
+      source: source.name,
+      url: item.url,
+      title: item.title,
+      text: item.text,
+      candidates: item.candidates || [],
+      publishedAt: item.publishedAt || null,
+    };
+  }
   let html;
   try {
     html = await get(item.url, {
       respectRobots: source.respect_robots !== false && source.respectRobots !== false,
       minDelay: Number.isFinite(source.min_request_delay_ms) ? source.min_request_delay_ms : MIN_HOST_DELAY_MS,
+      headers: source.headers || source.config && source.config.headers || {},
     });
   } catch (err) {
     if (item.text) {
@@ -681,4 +752,4 @@ function loadSources() {
   return list;
 }
 
-module.exports = { listItems, fetchDetail, loadSources, sleep, robotsAllowed, resolveApplicationCandidates, getResponse, candidatesFrom };
+module.exports = { listItems, fetchDetail, loadSources, sleep, robotsAllowed, resolveApplicationCandidates, getResponse, candidatesFrom, listApi, listSitemap, pathValue };

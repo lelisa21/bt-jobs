@@ -7,8 +7,17 @@ const {
 
 function createStore() {
   const rows = new Map();
+  let deliveryOwner = null;
   return {
     rows,
+    async claimDelivery(_key, owner) {
+      if (deliveryOwner && deliveryOwner !== owner) return false;
+      deliveryOwner = owner;
+      return true;
+    },
+    async releaseDelivery(_key, owner) {
+      if (deliveryOwner === owner) deliveryOwner = null;
+    },
     async get(key) {
       const row = rows.get(key);
       return row ? { status: row.status, metadata: row } : null;

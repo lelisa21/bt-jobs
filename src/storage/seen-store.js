@@ -92,17 +92,34 @@ async function pendingChannelPosts() {
   }));
 }
 
-async function acquireAutomationLock(owner, leaseSeconds = 1800) {
-  const { data, error } = await getSupabaseClient()
-    .rpc('acquire_automation_lock', { p_owner: owner, p_lease_seconds: leaseSeconds });
+async function acquireAutomationLock(owner, name = 'job-automation', leaseSeconds = 1800) {
+  const client = getSupabaseClient();
+  const { data, error } = name === 'job-automation'
+    ? await client.rpc('acquire_automation_lock', { p_owner: owner, p_lease_seconds: leaseSeconds })
+    : await client.rpc('acquire_named_automation_lock', { p_name: name, p_owner: owner, p_lease_seconds: leaseSeconds });
   requireNoError(error, 'automation lock acquisition');
   return data === true;
 }
 
-async function releaseAutomationLock(owner) {
-  const { error } = await getSupabaseClient()
-    .rpc('release_automation_lock', { p_owner: owner });
+async function releaseAutomationLock(owner, name = 'job-automation') {
+  const client = getSupabaseClient();
+  const { error } = name === 'job-automation'
+    ? await client.rpc('release_automation_lock', { p_owner: owner })
+    : await client.rpc('release_named_automation_lock', { p_name: name, p_owner: owner });
   requireNoError(error, 'automation lock release');
+}
+
+async function claimDelivery(key, owner, leaseSeconds = 1800) {
+  const { data, error } = await getSupabaseClient()
+    .rpc('claim_delivery', { p_key: key, p_owner: owner, p_lease_seconds: leaseSeconds });
+  requireNoError(error, 'delivery claim acquisition');
+  return data === true;
+}
+
+async function releaseDelivery(key, owner) {
+  const { error } = await getSupabaseClient()
+    .rpc('release_delivery', { p_key: key, p_owner: owner });
+  requireNoError(error, 'delivery claim release');
 }
 
 module.exports = {
@@ -114,4 +131,6 @@ module.exports = {
   pendingChannelPosts,
   acquireAutomationLock,
   releaseAutomationLock,
+  claimDelivery,
+  releaseDelivery,
 };

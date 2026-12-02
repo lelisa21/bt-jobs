@@ -3,6 +3,9 @@ const crypto = require('crypto');
 const path = require('path');
 const cfg = require('../config');
 const defaultPipeline = require('../jobs/pipeline');
+const defaultScheduler = require('../core/scheduler');
+const sourceStore = require('../storage/source-store');
+const { testSource } = require('../sources/test-source');
 const defaultSendPost = require('../integrations/telegram').sendPost;
 const publishLog = require('../storage/publish-log-store');
 const seenStore = require('../storage/seen-store');
@@ -21,6 +24,7 @@ const hash = (value) => crypto.createHash('sha1').update(value).digest('hex').sl
 function createApp({
   settings = cfg,
   pipeline = defaultPipeline,
+  scheduler = defaultScheduler,
   sendTelegramPost = defaultSendPost,
 } = {}) {
   const app = express();
@@ -66,17 +70,23 @@ function createApp({
   }
 
   app.get('/health', async (_req, res) => {
+    res.json({ ok: true, uptime: Math.floor(process.uptime()) });
+  });
+
+  app.post('/api/tick', (req, res) => {
+    const supplied = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+    if (!settings.tickToken || !safeEq(supplied, settings.tickToken)) return res.status(401).json({ error: 'Unauthorized' });
+    scheduler.tick('api-tick').catch((error) => console.error(`API tick failed: ${error.message}`));
+    res.status(202).json({ accepted: true });
+  });
+
+  app.post('/api/sources/:id/test', auth, async (req, res) => {
     try {
-      res.json({
-        ok: true,
-        running: pipeline.isRunning(),
-        publishingEnabled: settings.postingEnabled,
-        dryRun: settings.dryRun,
-        channel: settings.channelId,
-        recentPublishes: await publishLog.recent(10),
-      });
+      const source = await sourceStore.get(req.params.id);
+      if (!source) return res.status(404).json({ error: 'Source not found' });
+      res.json(await testSource(source));
     } catch (error) {
-      res.status(503).json({ ok: false, error: error.message });
+      res.status(422).json({ error: error.message });
     }
   });
 
@@ -270,7 +280,7 @@ ${settings.postingEnabled ? `<h2>Compose a job post</h2>
   });
 
   app.post('/run', auth, sameOrigin, (req, res) => {
-    pipeline.runOnce('manual').catch((error) => console.error(`Manual automation run failed: ${error.message}`));
+    scheduler.tick('manual').catch((error) => console.error(`Manual automation run failed: ${error.message}`));
     res.redirect('/admin?ok=1&msg=' + encodeURIComponent('Scraper started. Refresh in a minute to see the result below.'));
   });
 

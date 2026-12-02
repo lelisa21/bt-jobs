@@ -16,6 +16,7 @@ const { canonicalizeUrl, createJobDedupeKey, contentHash, isFresh } = require('.
 const opportunityStore = require('../storage/opportunity-store');
 const runStore = require('../storage/run-store');
 const { claimAndPublish } = require('./claim-publish');
+const sourceStore = require('../storage/source-store');
 
 const sha = (s) => crypto.createHash('sha1').update(s).digest('hex').slice(0, 16);
 const log = (...a) => console.log(new Date().toISOString(), ...a);
@@ -289,7 +290,7 @@ async function collectTodayCandidates(sources, stats, runId = null) {
 
     stats.listed += items.length;
     if (!items.length) {
-      const message = `${src.name}: 0 listings found; check its URL and selectors in sources.json`;
+      const message = `${src.name}: 0 listings found; check its database URL and adapter selectors`;
       stats.errors.push(message);
       if (runId) await runStore.event(runId, { level: 'warn', code: 'SOURCE_EMPTY', message });
     }
@@ -311,7 +312,7 @@ async function collectTodayCandidates(sources, stats, runId = null) {
         if (rightDate) return 1;
         return 0;
       })
-      .slice(0, cfg.maxLinksPerSource);
+      .slice(0, Number(src.max_items_per_run || src.maxItemsPerRun || cfg.maxLinksPerSource));
 
     for (const item of fresh) {
       try {
@@ -379,7 +380,7 @@ async function collectTodayCandidates(sources, stats, runId = null) {
   return candidates;
 }
 
-async function runOnce(trigger = 'schedule') {
+async function runOnce(trigger = 'schedule', selectedSource = null) {
   if (running) return { skipped: true, reason: 'a run is already in progress' };
   running = true;
   const stats = {
@@ -409,11 +410,12 @@ async function runOnce(trigger = 'schedule') {
     log(warning);
   }
   const lockOwner = `${process.pid}:${crypto.randomUUID()}`;
+  const lockName = selectedSource && selectedSource.id ? `source:${selectedSource.id}` : 'job-automation';
   let lockAcquired = false;
   let runId = null;
   try {
     if (!cfg.dryRun) {
-      lockAcquired = await store.acquireAutomationLock(lockOwner);
+      lockAcquired = await store.acquireAutomationLock(lockOwner, lockName);
       if (!lockAcquired) {
         stats.skipped = true;
         stats.reason = 'another automation run holds the Supabase lease';
@@ -421,10 +423,12 @@ async function runOnce(trigger = 'schedule') {
       }
     }
 
-    const sources = loadSources();
+    const sources = selectedSource
+      ? [sourceStore.toSource(selectedSource)]
+      : (cfg.dryRun && !cfg.supabaseConfigured ? loadSources() : await sourceStore.listEnabled());
     if (!sources.length) throw new Error('No enabled sources (check sources.json / RESOURCE_URL)');
     if (!cfg.dryRun) {
-      runId = await runStore.start(trigger, { sources: sources.map(({ name, url }) => ({ name, url })) });
+      runId = await runStore.start(trigger, { sources: sources.map(({ name, url }) => ({ name, url })) }, selectedSource && selectedSource.id || null);
       await runStore.event(runId, { code: 'RUN_STARTED', message: `Automation run started: ${trigger}`, data: { sourceCount: sources.length } });
     }
 
@@ -512,7 +516,7 @@ async function runOnce(trigger = 'schedule') {
   } finally {
     if (lockAcquired) {
       try {
-        await store.releaseAutomationLock(lockOwner);
+        await store.releaseAutomationLock(lockOwner, lockName);
       } catch (err) {
         stats.errors.push(err.message);
       }

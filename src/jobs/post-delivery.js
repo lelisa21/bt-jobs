@@ -1,3 +1,5 @@
+const crypto = require('crypto');
+
 function normalizeMessages(messages, text, buttons) {
   if (Array.isArray(messages) && messages.length) {
     return messages.map((message) => ({
@@ -24,7 +26,7 @@ async function sendSequence({ messages, sentCount, messageIds, chatId, sendPost,
   return ids;
 }
 
-async function deliverPost({
+async function deliverPostClaimed({
   store,
   sendPost,
   sourceKey,
@@ -35,6 +37,7 @@ async function deliverPost({
   text,
   buttons,
   dmChatId,
+  renewDelivery,
 }) {
   const existing = await store.get(sourceKey);
   if (existing && existing.status === 'needs_review') {
@@ -95,6 +98,7 @@ async function deliverPost({
           channelMessageIds: ids,
           channelMessageId: ids[0],
         });
+        if (renewDelivery && !await renewDelivery()) throw new Error('Telegram delivery lease was lost during channel send');
       },
     });
   } catch (error) {
@@ -177,6 +181,7 @@ async function deliverPost({
           dmMessageIds: ids,
           dmMessageId: ids[0],
         });
+        if (renewDelivery && !await renewDelivery()) throw new Error('Telegram delivery lease was lost during private send');
       },
     });
     const dmMessagesSent = responseFromIds(completedDmIds);
@@ -204,6 +209,28 @@ async function deliverPost({
       dmMessages: responseFromIds(dmMessageIds),
       dmError,
     };
+  }
+}
+
+async function deliverPost(options) {
+  const { store, sourceKey } = options;
+  if (!store || typeof store.claimDelivery !== 'function' || typeof store.releaseDelivery !== 'function') {
+    throw new Error('Telegram delivery requires an atomic delivery-claim store');
+  }
+  const owner = `${process.pid}:${crypto.randomUUID()}`;
+  const claimed = await store.claimDelivery(sourceKey, owner);
+  if (!claimed) {
+    const error = new Error('Another worker is already delivering this listing');
+    error.code = 'DELIVERY_ALREADY_CLAIMED';
+    throw error;
+  }
+  try {
+    return await deliverPostClaimed({
+      ...options,
+      renewDelivery: () => store.claimDelivery(sourceKey, owner, 1800),
+    });
+  } finally {
+    await store.releaseDelivery(sourceKey, owner);
   }
 }
 

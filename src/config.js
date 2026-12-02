@@ -27,7 +27,7 @@ try {
 } catch {
   supabaseUrlIsValid = false;
 }
-const schedulerMode = String(process.env.SCHEDULER_MODE || 'node-cron').trim().toLowerCase();
+const schedulerMode = 'database';
 
 const cfg = {
   geminiKey: process.env.GEMINI_API_KEY,
@@ -45,12 +45,13 @@ const cfg = {
   supabaseKey,
   supabaseConfigured: Boolean(supabaseUrlIsValid && supabaseKey),
   schedulerMode,
-  schedulerCron: process.env.SCHEDULER_CRON || '0 * * * *',
+  tickToken: String(process.env.TICK_TOKEN || '').trim(),
+  maxSourcesPerTick: num(process.env.MAX_SOURCES_PER_TICK, 3),
   resourceUrls: (process.env.RESOURCE_URL || '').split(',').map((s) => s.trim()).filter(Boolean),
   adminUser: process.env.ADMIN_USER || 'admin',
   adminPassword: process.env.ADMIN_PASSWORD,
   port: num(process.env.PORT, 3000),
-  host: process.env.HOST || '127.0.0.1',
+  host: process.env.HOST || '0.0.0.0',
   catalogFile: path.resolve(root, process.env.JOB_CATALOG_FILE || './public/data/jobs.json'),
   sourcesFile: path.resolve(root, process.env.SOURCES_FILE || './sources.json'),
   maxPostsPerRun: num(process.env.MAX_POSTS_PER_RUN, 5),
@@ -69,6 +70,7 @@ function validate({
   needAdmin = true,
   needDm = false,
   needDatabase = false,
+  needTickToken = false,
 } = {}) {
   const missing = [];
   if (needGemini && !cfg.geminiKey) missing.push('GEMINI_API_KEY');
@@ -80,10 +82,8 @@ function validate({
     throw new Error('SUPABASE_URL must be the HTTPS Supabase project root URL without a REST path; use SUPABASE_DB_URL for PostgreSQL connections');
   }
   if (needDatabase && !cfg.supabaseKey) missing.push('SUPABASE_SECRET_KEY or SUPABASE_SERVICE_ROLE_KEY');
+  if (needTickToken && !cfg.tickToken) missing.push('TICK_TOKEN');
   if (needAdmin && !cfg.adminPassword) missing.push('ADMIN_PASSWORD');
-  if (!['node-cron', 'github-actions'].includes(cfg.schedulerMode)) {
-    throw new Error('SCHEDULER_MODE must be node-cron or github-actions');
-  }
   if (missing.length) {
     throw new Error(`Missing required environment variables: ${missing.join(', ')}`);
   }

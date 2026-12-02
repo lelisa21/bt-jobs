@@ -1,0 +1,20 @@
+name: BikatTech scheduler backup tick
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      RENDER_URL: ${{ vars.RENDER_URL }}
+      TICK_TOKEN: ${{ secrets.TICK_TOKEN }}
+    steps:
+      - name: Trigger scheduler
+        run: curl --fail --silent --show-error --retry 3 --max-time 90 -X POST "${RENDER_URL%/}/api/tick" -H "Authorization: Bearer ${TICK_TOKEN}"

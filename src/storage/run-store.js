@@ -1,9 +1,9 @@
 const { getSupabaseClient, requireNoError } = require('../integrations/supabase');
 
-async function start(trigger, details = {}) {
+async function start(trigger, details = {}, sourceId = null) {
   const { data, error } = await getSupabaseClient()
     .from('runs')
-    .insert({ trigger, details })
+    .insert({ trigger, details, source_id: sourceId })
     .select('id')
     .single();
   requireNoError(error, 'run history start');

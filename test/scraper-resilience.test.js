@@ -2,7 +2,27 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const cheerio = require('cheerio');
-const { getResponse, robotsAllowed, resolveApplicationCandidates, candidatesFrom } = require('../src/sources/scraper');
+const { getResponse, robotsAllowed, resolveApplicationCandidates, candidatesFrom, listApi, listSitemap } = require('../src/sources/scraper');
+
+test('API adapter maps configured nested paths into listing records', () => {
+  const source = {
+    url: 'https://api.example/jobs',
+    config: { itemsPath: 'data.jobs', urlPath: 'links.detail', titlePath: 'position', textPath: 'summary', applyUrlPath: 'links.apply' },
+  };
+  const records = listApi(source, JSON.stringify({ data: { jobs: [{ position: 'Backend Engineer', summary: 'Build APIs', links: { detail: '/jobs/42', apply: '/apply/42' } }] } }));
+  assert.equal(records.length, 1);
+  assert.equal(records[0].title, 'Backend Engineer');
+  assert.equal(records[0].url, 'https://api.example/jobs/42');
+  assert.deepEqual(records[0].candidates, ['"API application URL" -> https://api.example/apply/42']);
+});
+
+test('sitemap adapter extracts matching locations and last-modified dates', () => {
+  const xml = '<urlset><url><loc>https://jobs.example/jobs/1</loc><lastmod>2026-11-20</lastmod></url><url><loc>https://jobs.example/about</loc></url></urlset>';
+  const records = listSitemap({ url: 'https://jobs.example/sitemap.xml', linkPattern: '^/jobs/' }, xml);
+  assert.equal(records.length, 1);
+  assert.equal(records[0].url, 'https://jobs.example/jobs/1');
+  assert.equal(records[0].publishedAt, '2026-11-20');
+});
 
 test('robots rules honor longest matching allow or disallow rule', () => {
   const robots = `User-agent: *\nDisallow: /private\nAllow: /private/public`;

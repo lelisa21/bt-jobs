@@ -2,23 +2,24 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { deliverPost } = require('../src/jobs/post-delivery');
 
-test('reproduces duplicate channel sends when two deliveries claim the same listing concurrently', async () => {
+test('atomic per-listing delivery lease allows only one concurrent Telegram send', async () => {
   const rows = new Map();
-  let initialReads = 0;
-  let releaseReads;
-  const bothReadsStarted = new Promise((resolve) => { releaseReads = resolve; });
+  let deliveryOwner = null;
   const store = {
     async get(key) {
-      if (key === 'source') {
-        initialReads++;
-        if (initialReads === 2) releaseReads();
-        await bothReadsStarted;
-      }
       const row = rows.get(key);
       return row ? { status: row.status, metadata: row } : null;
     },
     async mark(key, metadata) {
       rows.set(key, metadata);
+    },
+    async claimDelivery(_key, owner) {
+      if (deliveryOwner && deliveryOwner !== owner) return false;
+      deliveryOwner = owner;
+      return true;
+    },
+    async releaseDelivery(_key, owner) {
+      if (deliveryOwner === owner) deliveryOwner = null;
     },
   };
   let sends = 0;
@@ -33,9 +34,9 @@ test('reproduces duplicate channel sends when two deliveries claim the same list
     messages: [{ text: 'Software Developer' }],
   };
 
-  await Promise.all([deliverPost(delivery), deliverPost(delivery)]);
+  const results = await Promise.allSettled([deliverPost(delivery), deliverPost(delivery)]);
 
-  // This diagnostic test captures the Phase 0 race. Phase 1 should change this
-  // assertion to one after adding an atomic claim before the Telegram send.
-  assert.equal(sends, 2);
+  assert.equal(sends, 1);
+  assert.equal(results.filter((result) => result.status === 'fulfilled').length, 1);
+  assert.equal(results.filter((result) => result.status === 'rejected' && result.reason.code === 'DELIVERY_ALREADY_CLAIMED').length, 1);
 });
