@@ -26,7 +26,7 @@ async function ensureConfiguredChannel(cfg) {
   return raced.id;
 }
 
-async function enqueueOpportunity(opportunityId, category, preferredChannelId = null) {
+async function enqueueOpportunity(opportunityId, category, preferredChannelId = null, scheduledFor = null) {
   const client = getSupabaseClient();
   let query = client.from('channels').select('id,categories').eq('enabled', true);
   if (preferredChannelId) query = query.eq('id', preferredChannelId);
@@ -34,7 +34,7 @@ async function enqueueOpportunity(opportunityId, category, preferredChannelId = 
   requireNoError(error, 'publish channel routing');
   const targets = (channels || []).filter((channel) => !channel.categories || !channel.categories.length || channel.categories.includes(category));
   if (!targets.length) return { enqueued: 0, reason: 'No enabled channel is configured for this category' };
-  const rows = targets.map((channel) => ({ opportunity_id: opportunityId, channel_id: channel.id }));
+  const rows = targets.map((channel) => ({ opportunity_id: opportunityId, channel_id: channel.id, scheduled_for: scheduledFor }));
   const { data: inserted, error: insertError } = await client.from('publish_queue')
     .upsert(rows, { onConflict: 'opportunity_id,channel_id', ignoreDuplicates: true }).select('id');
   requireNoError(insertError, 'publish queue enqueue');

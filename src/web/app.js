@@ -1,5 +1,6 @@
 const express = require('express');
 const crypto = require('crypto');
+const fs = require('fs');
 const path = require('path');
 const cfg = require('../config');
 const defaultPipeline = require('../jobs/pipeline');
@@ -29,7 +30,10 @@ function createApp({
   app.disable('x-powered-by');
   app.use(express.urlencoded({ extended: false, limit: '64kb' }));
   app.use('/api', createApiRouter({ scheduler, config: settings, ...apiDependencies }));
-  app.use(express.static(path.resolve(__dirname, '..', '..', 'public')));
+  const webDist = path.resolve(__dirname, '..', '..', 'web', 'dist');
+  const publicDir = path.resolve(__dirname, '..', '..', 'public');
+  if (fs.existsSync(webDist)) app.use(express.static(webDist));
+  app.use(express.static(publicDir));
 
   const digest = (s) => crypto.createHash('sha256').update(String(s)).digest();
   const safeEq = (a, b) => crypto.timingSafeEqual(digest(a), digest(b));
@@ -65,6 +69,10 @@ function createApp({
       }
     }
     next();
+  }
+
+  if (fs.existsSync(webDist)) {
+    app.get(['/admin', '/admin/*'], (_req, res) => res.sendFile(path.join(webDist, 'index.html')));
   }
 
   app.get('/health', async (_req, res) => {

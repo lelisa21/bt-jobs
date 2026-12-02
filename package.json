@@ -10,17 +10,22 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
+    "dev:web": "vite --config web/vite.config.mts web",
     "test": "node --test",
+    "test:e2e": "playwright test",
+    "typecheck:web": "tsc -p web/tsconfig.json",
     "check-channel": "node scripts/check-channel.js",
     "run-automation": "node scripts/run-automation.js",
     "refresh-catalog": "node scripts/refresh-catalog.js",
-    "build:site": "node scripts/build-site.js",
+    "build:site": "npm run typecheck:web && vite build --config web/vite.config.mts web",
+    "build:legacy-site": "node scripts/build-site.js",
     "migrate": "node scripts/migrate.js",
     "migrate-opportunities": "node scripts/migrate-opportunities.js"
   },
   "dependencies": {
     "@google/genai": "^1.0.0",
     "@supabase/supabase-js": "^2.119.2",
+    "@tanstack/react-query": "^5.108.4",
     "axios": "^1.21.1",
     "bcryptjs": "^3.0.3",
     "cheerio": "^1.0.0",
@@ -28,10 +33,19 @@
     "express": "^4.21.2",
     "grammy": "^1.48.0",
     "pg": "^8.23.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "react-router-dom": "^7.18.7",
     "rss-parser": "^3.13.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "supertest": "^7.3.2"
+    "@playwright/test": "^1.65.2",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "supertest": "^7.3.2",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1"
   }
 }
