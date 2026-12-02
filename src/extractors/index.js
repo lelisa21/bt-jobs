@@ -1,4 +1,5 @@
 const { CATEGORY_CUES } = require('../classify/classifier');
+const { normalizeOpportunity } = require('../jobs/opportunity-normalizer');
 const job = require('./job');
 
 const labels = {
@@ -10,7 +11,7 @@ const labels = {
   end_date: /^(?:end date|event ends|ends|final date)\s*[:\-]\s*(.+)$/i,
   duration: /^(?:duration|length)\s*[:\-]\s*(.+)$/i,
   eligibility: /^(?:eligibility|eligible applicants|who can apply)\s*[:\-]\s*(.+)$/i,
-  funding: /^(?:funding|funding & benefits|stipend|stipend\/cost|cost|prizes|prize)\s*[:\-]\s*(.+)$/i,
+  funding: /^(?:funding|funding & benefits|stipend(?:\s*\/\s*compensation)?|compensation|stipend\/cost|cost|prizes|prize)\s*[:\-]\s*(.+)$/i,
   overview: /^(?:overview|about|description|program overview)\s*[:\-]\s*(.+)$/i,
   requirements: /^(?:requirements|what you(?:'|’)ll learn|learning outcomes)\s*[:\-]\s*(.+)$/i,
   required_documents: /^(?:required documents|documents required)\s*[:\-]\s*(.+)$/i,
@@ -43,7 +44,7 @@ function extractGeneral(detail, category) {
       if (match && !data[field]) data[field] = match[1].trim();
     }
   }
-  if (!data.overview) data.overview = lines.filter((line) => line !== data.title).slice(0, 20).join('\n').slice(0, 2500);
+  if (!data.overview) data.overview = lines.filter((line) => line !== data.title).slice(0, 40).join('\n').slice(0, 3500);
   for (const field of ['deadline', 'start_date', 'end_date']) {
     const parsed = data[field] && Date.parse(data[field]);
     if (Number.isFinite(parsed)) data[`${field}_iso`] = new Date(parsed).toISOString().slice(0, 10);
@@ -60,7 +61,7 @@ function extractGeneral(detail, category) {
     data.apply = { ...data.apply, method: 'online', url: structured.applicationUrl, resolved_from: 'structured-data' };
   }
   data.extra_sections = [];
-  return data;
+  return normalizeOpportunity(category, data);
 }
 
 const plugins = Object.fromEntries(Object.keys(CATEGORY_CUES).map((category) => [category, category === 'job' ? job : {

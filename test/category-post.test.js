@@ -39,6 +39,48 @@ test('internship template renders copyable application email and both learning a
   assert.match(text, /<code>apply@example\.org<\/code>/);
 });
 
+test('normalizes source-shaped internship content and separates every BikatTech block', () => {
+  const rendered = buildOpportunityPost('internship', {
+    title: 'Internship',
+    overview: [
+      'About the role',
+      '- Internship',
+      'Title: IT & Network Support Intern',
+      'Duration: 3 to 6 Months',
+      'Stipend/Compensation: Paid',
+      'Role Overview',
+      'Support hardware and local networks.',
+      'Key Responsibilities',
+      '- Troubleshoot workstations.',
+      'Requirements',
+      '- Basic networking knowledge.',
+    ].join('\n'),
+    apply: { emails: ['apply@example.org'] },
+  }, { url: 'https://example.org/internship', source: 'Example' });
+  const text = rendered.messages[0].text;
+
+  assert.match(text, /^<b>IT &amp; Network Support Intern<\/b>\n\n/);
+  assert.match(text, /<b>Duration:<\/b> 3 to 6 Months\n\n<b>Stipend \/ Cost:<\/b> Paid/);
+  assert.match(text, /<b>Overview<\/b>\n\nSupport hardware and local networks\./);
+  assert.match(text, /<b>Key Responsibilities<\/b>\n\n- Troubleshoot workstations\./);
+  assert.match(text, /<b>Requirements<\/b>\n\n- Basic networking knowledge\./);
+  assert.doesNotMatch(text, /About the role|Title: IT &amp; Network Support Intern/);
+});
+
+test('splits inline source headings into formatted job sections', () => {
+  const rendered = buildOpportunityPost('job', {
+    title: 'Full-Stack Developer',
+    overview: 'Build scalable software. Required Technical Skills Frontend Engineering - React and TypeScript. Backend Engineering - Laravel and Node.js.',
+    apply: {},
+  }, { url: 'https://example.org/job', source: 'Example' });
+  const text = rendered.messages[0].text;
+
+  assert.match(text, /<b>Job Overview<\/b>\n\nBuild scalable software\./);
+  assert.match(text, /<b>Frontend Engineering<\/b>\n\n- React and TypeScript\./);
+  assert.match(text, /<b>Backend Engineering<\/b>\n\n- Laravel and Node\.js\./);
+  assert.doesNotMatch(text, /Required Technical Skills/);
+});
+
 test('event, hackathon, and open-source templates render their category headings', () => {
   const item = { url: 'https://example.org/program', source: 'Example' };
   const samples = [

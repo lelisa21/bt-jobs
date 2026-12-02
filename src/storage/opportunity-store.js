@@ -32,13 +32,13 @@ async function findSimilarJob(job, now = new Date()) {
   const since = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000).toISOString();
   const { data, error } = await getSupabaseClient()
     .from('opportunities')
-    .select('id,title,data,apply,source_url,first_seen_at')
+    .select('id,data,apply,source_url,first_seen_at')
     .eq('category', 'job')
     .in('status', ['queued', 'publishing', 'published'])
     .gte('first_seen_at', since)
     .limit(500);
   requireNoError(error, 'similar opportunity lookup');
-  return (data || []).find((row) => isSimilarJob(job, row)) || null;
+  return (data || []).find((row) => isSimilarJob(job, { ...row, title: row.data && row.data.title })) || null;
 }
 
 async function recordState(opportunity) {

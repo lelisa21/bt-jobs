@@ -88,8 +88,21 @@ function createTelegramClient(settings = cfg, baseFetch = fetch) {
     return request(() => botApi.sendMessage(chatId, text, options));
   }
 
+  async function editPost({ messageId, text, buttons, html = true, chatId = settings.channelId }) {
+    if (!messageId) throw new Error('Telegram message ID is required');
+    if (typeof text !== 'string' || !text.trim()) throw new Error('Telegram message text is empty');
+    if (text.length > 4096) throw new Error(`Telegram message is ${text.length} characters; maximum is 4096`);
+    if (chatId === undefined || chatId === null || !String(chatId).trim()) {
+      throw new Error('Telegram chat ID is required');
+    }
+    const options = { link_preview_options: { is_disabled: true } };
+    if (html) options.parse_mode = 'HTML';
+    if (buttons) options.reply_markup = buttons;
+    return request(() => botApi.editMessageText(chatId, messageId, text, options));
+  }
+
   const botApi = bot.api;
-  return { bot, getBot, getChat, checkChannelAdmin, checkDirectChat, sendPost };
+  return { bot, getBot, getChat, checkChannelAdmin, checkDirectChat, sendPost, editPost };
 }
 
 let defaultClient;

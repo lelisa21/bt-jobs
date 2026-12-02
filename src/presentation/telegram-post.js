@@ -3,13 +3,17 @@ const FOLLOW = (handle) => `Follow ${handle} for more technology jobs, internshi
 const TELEGRAM_MESSAGE_LIMIT = 4096;
 const BLOCK_LIMIT = 3400;
 const { isDirectApplicationUrl } = require('../jobs/application-link');
+const { normalizeOpportunity } = require('../jobs/opportunity-normalizer');
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const tag = (t) => '#' + String(t).replace(/[^A-Za-z0-9]/g, '');
 
 function formatPublishedDate(value) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value || '')) return value || null;
-  const date = new Date(`${value}T12:00:00.000Z`);
+  if (!value) return null;
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(value)
+    ? new Date(`${value}T12:00:00.000Z`)
+    : new Date(value);
+  if (!Number.isFinite(date.getTime())) return value;
   return new Intl.DateTimeFormat('en-US', {
     month: 'long',
     day: 'numeric',
@@ -67,14 +71,17 @@ function createBlocks(job, item, handle, options = {}) {
     const items = (Array.isArray(values) ? values : [values]).filter((value) => value !== null && value !== undefined && String(value).trim());
     if (!items.length) return;
     addBlock(`<b>${esc(heading)}</b>`, { keepWithNext: true, applySection, sectionHeading: heading });
-    items.forEach((value) => {
-      if (renderItem) renderItem(value);
-      else addText(value, {
-        prefix: list ? '- ' : '',
-        continuationPrefix: list ? '  ' : '',
-        applySection,
-        sectionHeading: heading,
-      });
+    items.flatMap((value) => Array.isArray(value) ? value : String(value).split(/\r?\n+/))
+      .map((value) => String(value).replace(/^\s*[-*•]\s*/, '').trim())
+      .filter(Boolean)
+      .forEach((value) => {
+        if (renderItem) renderItem(value);
+        else addText(value, {
+          prefix: list ? '- ' : '',
+          continuationPrefix: list ? '  ' : '',
+          applySection,
+          sectionHeading: heading,
+        });
     });
   };
 
@@ -121,6 +128,13 @@ function createBlocks(job, item, handle, options = {}) {
   if (Array.isArray(apply.phones) && apply.phones.length) {
     applyLines.push(...apply.phones.map((phone) => `Phone: ${phone}`));
   }
+  // Optional source-specific fields follow the required BikatTech job template.
+  (Array.isArray(job.extra_sections) ? job.extra_sections : [])
+    .forEach((section) => addSection(section.heading, section.items, { list: true }));
+  addField('Work Arrangement', job.work_arrangement);
+  addField('Salary & Benefits', job.salary_benefits);
+  addField('Published', formatPublishedDate(job.posted_at));
+
   addSection('How to Apply', applyLines, {
     applySection: true,
     renderItem: (value) => {
@@ -128,13 +142,6 @@ function createBlocks(job, item, handle, options = {}) {
       else addText(value, { applySection: true, sectionHeading: 'How to Apply' });
     },
   });
-
-  // Optional source-specific fields follow the required BikatTech job template.
-  (Array.isArray(job.extra_sections) ? job.extra_sections : [])
-    .forEach((section) => addSection(section.heading, section.items, { list: true }));
-  addField('Work Arrangement', job.work_arrangement);
-  addField('Salary & Benefits', job.salary_benefits);
-  addField('Published', formatPublishedDate(job.posted_at));
 
   addText(options.followFooter || FOLLOW(handle));
   const hashtags = ['#BikatTech', ...(Array.isArray(job.hashtags) ? job.hashtags.map(tag) : [])];
@@ -157,7 +164,7 @@ function packBlocks(blocks, buttons) {
   const flush = () => {
     if (!current.length) return;
     const message = {
-      text: current.map((block) => block.html).join('\n'),
+      text: current.map((block) => block.html).join('\n\n'),
       applySection: current.some((block) => block.applySection),
       applyHeading: current.some((block) => block.sectionHeading === 'How to Apply' && block.html.startsWith('<b>')),
     };
@@ -180,17 +187,17 @@ function packBlocks(blocks, buttons) {
     }
 
     const next = blocks[index + 1];
-    const separatorLength = current.length ? 1 : 0;
-    const nextLength = next && next.html ? next.html.length + 1 : 0;
+    const separatorLength = current.length ? 2 : 0;
+    const nextLength = next && next.html ? next.html.length + 2 : 0;
     if (block.keepWithNext && current.length &&
         currentLength + separatorLength + block.html.length + nextLength > TELEGRAM_MESSAGE_LIMIT) {
       flush();
     }
 
-    const length = (current.length ? 1 : 0) + block.html.length;
+    const length = (current.length ? 2 : 0) + block.html.length;
     if (currentLength + length > TELEGRAM_MESSAGE_LIMIT) flush();
     current.push(block);
-    currentLength += (currentLength ? 1 : 0) + block.html.length;
+    currentLength += (currentLength ? 2 : 0) + block.html.length;
   }
   flush();
 
@@ -233,7 +240,7 @@ function buildPost(job, item, handle = '@BikatTech', options = {}) {
 const CATEGORY_TEMPLATES = {
   internship: {
     fields: [['Organisation', 'organisation'], ['Location / Online', 'location'], ['Duration', 'duration'], ['Eligibility', 'eligibility'], ['Stipend / Cost', 'funding'], ['Deadline', 'deadline']],
-    sections: [['Overview', 'overview'], ["What You'll Learn", 'what_youll_learn'], ['Requirements', 'requirements'], ['How to Apply', 'apply']],
+    sections: [['Overview', 'overview'], ['Key Responsibilities', 'responsibilities'], ["What You'll Learn", 'what_youll_learn'], ['Requirements', 'requirements'], ['How to Apply', 'apply']],
   },
   scholarship: {
     fields: [['Provider', 'provider'], ['Country / Level', 'location'], ['Funding & Benefits', 'funding'], ['Eligibility', 'eligibility'], ['Deadline', 'deadline']],
@@ -254,6 +261,7 @@ const CATEGORY_TEMPLATES = {
 };
 
 function buildOpportunityPost(category, data, item, handle = '@BikatTech', options = {}) {
+  data = normalizeOpportunity(category, data);
   if (category === 'job' || !CATEGORY_TEMPLATES[category]) return buildPost(data, item, handle, options);
   const template = CATEGORY_TEMPLATES[category];
   const blocks = [];
@@ -261,9 +269,10 @@ function buildOpportunityPost(category, data, item, handle = '@BikatTech', optio
   const addSection = (heading, value, applySection = false) => {
     if (!value) return;
     blocks.push({ html: `<b>${esc(heading)}</b>`, keepWithNext: true, applySection, sectionHeading: applySection ? 'How to Apply' : heading });
-    const lines = Array.isArray(value) ? value : String(value).split(/\r?\n/);
+    const isList = Array.isArray(value);
+    const lines = isList ? value : String(value).split(/\r?\n/);
     for (const line of lines.filter((entry) => String(entry).trim())) {
-      splitPlainText(String(line).trim()).forEach((part) => {
+      splitPlainText(`${isList ? '- ' : ''}${String(line).replace(/^\s*[-*•]\s*/, '').trim()}`).forEach((part) => {
         blocks.push({ html: esc(part), applySection, sectionHeading: applySection ? 'How to Apply' : heading });
       });
     }
