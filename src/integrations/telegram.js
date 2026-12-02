@@ -97,6 +97,7 @@ function getDefaultClient() {
   if (!defaultClient) defaultClient = createTelegramClient();
   return defaultClient;
 }
+function resetDefaultClient() { defaultClient = null; }
 
 /**
  * @param {object} p
@@ -106,6 +107,7 @@ function getDefaultClient() {
  */
 module.exports = {
   createTelegramClient,
+  resetDefaultClient,
   sendPost: (payload) => getDefaultClient().sendPost(payload),
   checkChannelAdmin: () => getDefaultClient().checkChannelAdmin(),
   checkDirectChat: () => getDefaultClient().checkDirectChat(),

@@ -2,6 +2,7 @@ const cfg = require('./config');
 const scheduler = require('./core/scheduler');
 const { createApp } = require('./web/app');
 const { checkChannelAdmin, checkDirectChat } = require('./integrations/telegram');
+const authService = require('./auth/service');
 
 cfg.validate({
   needTelegram: cfg.postingEnabled,
@@ -9,6 +10,7 @@ cfg.validate({
   needDm: cfg.postingEnabled && cfg.telegramDmEnabled,
   needDatabase: !cfg.dryRun,
   needTickToken: !cfg.dryRun,
+  needAdmin: !cfg.dryRun,
 });
 
 const app = createApp({ scheduler });
@@ -26,7 +28,7 @@ app.listen(cfg.port, cfg.host, () => {
       console.error(`Telegram preflight failed: ${err.message}`);
     });
   }
-  if (!cfg.dryRun) scheduler.initialize().then(() => scheduler.start()).catch((error) => {
+  if (!cfg.dryRun) authService.seedAdmin().then(() => scheduler.initialize()).then(() => scheduler.start()).catch((error) => {
     console.error(`Scheduler initialization failed: ${error.message}`);
   });
 });

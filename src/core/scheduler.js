@@ -50,6 +50,10 @@ async function tick(trigger = 'tick') {
     if (!lockAcquired) return { skipped: true, reason: 'another scheduler tick holds the database lease', sources: [] };
     const outcomes = [];
     try {
+      if (await settingsStore.get('automation_enabled', true) === false) {
+        await heartbeat();
+        return { skipped: true, reason: 'automation is paused', sources: [] };
+      }
       const due = await sourceStore.listDue(new Date(), cfg.maxSourcesPerTick);
       for (const source of due) {
         let stats;
@@ -91,6 +95,12 @@ async function tick(trigger = 'tick') {
 }
 
 async function initialize() {
+  const persistedDryRun = await settingsStore.get('dry_run', cfg.dryRun);
+  const persistedPosting = await settingsStore.get('posting_enabled', cfg.postingEnabled);
+  const persistedAi = await settingsStore.get('ai_enabled', cfg.geminiEnabled);
+  cfg.dryRun = Boolean(persistedDryRun);
+  cfg.postingEnabled = Boolean(persistedPosting) && !cfg.dryRun && Boolean(cfg.botToken);
+  cfg.geminiEnabled = Boolean(persistedAi);
   await queueStore.ensureConfiguredChannel(cfg);
   const result = await sourceStore.seedFromFile(cfg.sourcesFile);
   if (result.inserted) process.stdout.write(`Imported ${result.inserted} source(s) from ${path.basename(cfg.sourcesFile)}.\n`);

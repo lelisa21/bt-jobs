@@ -54,7 +54,6 @@ async function saveOpportunityState({ url, title, status, reason = null, rejectC
 let running = false;
 let lastRun = null;
 let channelVerified = false;
-let classifierSettingsPromise = null;
 
 async function processItem(src, item, stats, preparedDetail = null, runId = null) {
   const canonicalUrl = canonicalizeUrl(item.url) || item.url;
@@ -75,8 +74,7 @@ async function processItem(src, item, stats, preparedDetail = null, runId = null
     });
   };
 
-  if (!classifierSettingsPromise) classifierSettingsPromise = cfg.supabaseConfigured ? settingsStore.get('classification_keywords', {}) : Promise.resolve({});
-  const keywordSettings = await classifierSettingsPromise;
+  const keywordSettings = cfg.supabaseConfigured ? await settingsStore.get('classification_keywords', {}) : {};
   const classification = classifyOpportunity(detail.title, detail.text, keywordSettings, src.classification_threshold);
   if (!classification.accepted) {
     const reason = classification.reasons.length

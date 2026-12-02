@@ -58,6 +58,8 @@ async function verifySchema(client) {
       to_regclass('public.opportunities') is not null as opportunities,
       to_regclass('public.runs') is not null as runs,
       to_regclass('public.run_events') is not null as run_events,
+      to_regclass('public.admin_sessions') is not null as admin_sessions,
+      to_regclass('public.login_attempts') is not null as login_attempts,
       to_regprocedure('public.claim_opportunity_for_publish(jsonb)') is not null as claim_opportunity,
       to_regclass('public.delivery_claims') is not null as delivery_claims,
       to_regprocedure('public.claim_delivery(text,text,integer)') is not null as claim_delivery,

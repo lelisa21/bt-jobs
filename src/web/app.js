@@ -4,8 +4,6 @@ const path = require('path');
 const cfg = require('../config');
 const defaultPipeline = require('../jobs/pipeline');
 const defaultScheduler = require('../core/scheduler');
-const sourceStore = require('../storage/source-store');
-const { testSource } = require('../sources/test-source');
 const publishLog = require('../storage/publish-log-store');
 const seenStore = require('../storage/seen-store');
 const catalog = require('../storage/job-catalog-store');
@@ -13,6 +11,7 @@ const { createJobRecord } = require('../jobs/job-record');
 const opportunityStore = require('../storage/opportunity-store');
 const queueStore = require('../storage/publish-queue-store');
 const { canonicalizeUrl, createJobDedupeKey } = require('../jobs/dedupe');
+const { createApiRouter } = require('../api/router');
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const splitLines = (value) => String(value || '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
@@ -23,11 +22,13 @@ function createApp({
   settings = cfg,
   pipeline = defaultPipeline,
   scheduler = defaultScheduler,
+  apiDependencies = {},
 } = {}) {
   const app = express();
   app.set('trust proxy', 1);
   app.disable('x-powered-by');
   app.use(express.urlencoded({ extended: false, limit: '64kb' }));
+  app.use('/api', createApiRouter({ scheduler, config: settings, ...apiDependencies }));
   app.use(express.static(path.resolve(__dirname, '..', '..', 'public')));
 
   const digest = (s) => crypto.createHash('sha256').update(String(s)).digest();
@@ -75,16 +76,6 @@ function createApp({
     if (!settings.tickToken || !safeEq(supplied, settings.tickToken)) return res.status(401).json({ error: 'Unauthorized' });
     scheduler.tick('api-tick').catch((error) => console.error(`API tick failed: ${error.message}`));
     res.status(202).json({ accepted: true });
-  });
-
-  app.post('/api/sources/:id/test', auth, async (req, res) => {
-    try {
-      const source = await sourceStore.get(req.params.id);
-      if (!source) return res.status(404).json({ error: 'Source not found' });
-      res.json(await testSource(source));
-    } catch (error) {
-      res.status(422).json({ error: error.message });
-    }
   });
 
   app.get('/admin', auth, async (req, res) => {

@@ -22,11 +22,16 @@
     "@google/genai": "^1.0.0",
     "@supabase/supabase-js": "^2.119.2",
     "axios": "^1.21.1",
+    "bcryptjs": "^3.0.3",
     "cheerio": "^1.0.0",
     "dotenv": "^16.4.5",
     "express": "^4.21.2",
     "grammy": "^1.48.0",
     "pg": "^8.23.1",
-    "rss-parser": "^3.13.0"
+    "rss-parser": "^3.13.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "supertest": "^7.3.2"
   }
 }

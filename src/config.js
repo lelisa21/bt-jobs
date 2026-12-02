@@ -49,6 +49,7 @@ const cfg = {
   maxSourcesPerTick: num(process.env.MAX_SOURCES_PER_TICK, 3),
   resourceUrls: (process.env.RESOURCE_URL || '').split(',').map((s) => s.trim()).filter(Boolean),
   adminUser: process.env.ADMIN_USER || 'admin',
+  adminEmail: String(process.env.ADMIN_EMAIL || process.env.ADMIN_USER || 'admin').trim().toLowerCase(),
   adminPassword: process.env.ADMIN_PASSWORD,
   port: num(process.env.PORT, 3000),
   host: process.env.HOST || '0.0.0.0',
