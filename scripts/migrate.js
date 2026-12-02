@@ -70,6 +70,7 @@ async function verifySchema(client) {
       to_regprocedure('public.release_named_automation_lock(text,text)') is not null as release_named_lock,
       exists (select 1 from information_schema.columns where table_schema='public' and table_name='sources' and column_name='next_run_at') as source_next_run,
       to_regprocedure('public.claim_due_publish_queue()') is not null as claim_publish_queue,
+      to_regprocedure('public.claim_daily_ai_call(integer)') is not null as claim_daily_ai_call,
       exists (select 1 from information_schema.columns where table_schema='public' and table_name='publish_logs' and column_name='channel_id') as publish_log_channel,
       exists (select 1 from information_schema.columns where table_schema='public' and table_name='publish_logs' and column_name='telegram_message_ids') as publish_log_message_ids,
       exists (select 1 from information_schema.columns where table_schema='public' and table_name='publish_logs' and column_name='dm_message_ids') as publish_log_dm_message_ids

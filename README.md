@@ -36,7 +36,7 @@ Enabled sources, intervals, health, and extraction settings are in Supabase. `so
 
 The scheduler checks for due sources at startup and every minute. `POST /api/tick` is an optional authenticated backup trigger; the GitHub Actions workflow calls only this endpoint. Catch-up work is bounded by `MAX_SOURCES_PER_TICK` (default 3), each source's item cap, and one queued delivery per tick. Scheduled items remain in the database across restarts and Render sleep. Queue claims that remain in `publishing` for 10 minutes are moved to `needs_review` because a Telegram outcome may be ambiguous.
 
-Telegram sending is off by default. To enable it, set `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHANNEL_ID`, and `POSTING_ENABLED=true`, verify bot permissions, then test in a private channel first. Keep posting off while validating source extraction. AI extraction can be disabled with `GEMINI_ENABLED=false`; deterministic extraction remains available.
+Telegram sending is off by default. To enable it, set `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHANNEL_ID`, and `POSTING_ENABLED=true`, verify bot permissions, then test in a private channel first. Keep posting off while validating source extraction. Optional AI enhancement is off by default (`GEMINI_ENABLED=false`). Deterministic extraction decides relevance, eligibility, and application details; AI can fill missing descriptive fields only. The Settings page lets an admin change provider model identifiers. Builds run `npm run verify:ai-config` to check configured flags and model identifiers. Run `npm run verify:ai-config -- --remote` with provider keys before enabling a model to verify account access. AI has a 10-call run cap, a 50-call daily database cap, five-second provider spacing, and a persisted 30-minute circuit breaker after three consecutive failures.
 
 ## Environment variables
 
@@ -50,8 +50,10 @@ Telegram sending is off by default. To enable it, set `TELEGRAM_BOT_TOKEN`, `TEL
 | `MEMORY_BUDGET_MB` | Alert budget, default 512 MiB; alert threshold is 80%. |
 | `PORT`, `HOST` | HTTP listener; Render sets the port in production. |
 | `POSTING_ENABLED`, Telegram variables | Optional Telegram publisher. Keep off until verified. |
-| `GEMINI_ENABLED`, `GEMINI_API_KEY` | Optional AI extraction. |
+| `GEMINI_ENABLED`, `GEMINI_API_KEY`, `GEMINI_MODEL` | Optional AI enhancement; disabled by default. |
 | `MAX_SOURCES_PER_TICK` | Bounded source catch-up, default 3. |
+| `OPENROUTER_ENABLED`, `OPENROUTER_API_KEY`, `OPENROUTER_MODEL` | Optional second AI provider, disabled by default. |
+| `MAX_AI_CALLS_PER_RUN`, `MAX_AI_CALLS_PER_DAY` | AI request caps, defaults 10 per run and 50 per day. |
 
 All variables and development defaults are listed in `.env.example`. Never commit `.env`, database URIs, API keys, or Telegram credentials.
 

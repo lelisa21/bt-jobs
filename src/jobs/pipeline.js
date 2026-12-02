@@ -4,7 +4,8 @@ const store = require('../storage/seen-store');
 const { listItems, fetchDetail, loadSources, sleep } = require('../sources/scraper');
 const { extractJob } = require('../integrations/gemini');
 const { extractJob: extractOpenRouterJob } = require('../integrations/openrouter');
-const { enrichJobWithListingDetails } = require('./rule-based-extractor');
+const defaultAiEnhancer = require('./ai-enhancer');
+const aiBudgetStore = require('../storage/ai-budget-store');
 const { buildOpportunityPost } = require('../presentation/telegram-post');
 const { checkChannelAdmin, checkDirectChat } = require('../integrations/telegram');
 const catalog = require('../storage/job-catalog-store');
@@ -57,7 +58,7 @@ let running = false;
 let lastRun = null;
 let channelVerified = false;
 
-async function processItem(src, item, stats, preparedDetail = null, runId = null) {
+async function processItem(src, item, stats, preparedDetail = null, runId = null, options = {}) {
   const canonicalUrl = canonicalizeUrl(item.url) || item.url;
   const uKey = 'u:' + sha(canonicalUrl);
   const detail = preparedDetail || await fetchDetail(src, item);
@@ -96,38 +97,8 @@ async function processItem(src, item, stats, preparedDetail = null, runId = null
   let extractionMethod = 'rules';
   const extractor = getExtractor(classification.category);
   if (!extractor) return reject('UNSUPPORTED_CATEGORY', `No extractor is configured for ${classification.category}.`, detail.title, classification.category, classification.relevance_score);
-  const withinAiCap = classification.category === 'job' && stats.aiCandidates < cfg.maxAiJobsPerRun;
-  const useGemini = withinAiCap && cfg.geminiEnabled && Boolean(cfg.geminiKey) && !stats.geminiUnavailable;
-  const useOpenRouter = withinAiCap && cfg.openRouterEnabled && Boolean(cfg.openRouterApiKey) && !stats.openRouterUnavailable;
-  if (useGemini) {
-    stats.aiCandidates++;
-    try {
-      job = enrichJobWithListingDetails(await extractJob(detail), detail);
-      if (job) extractionMethod = 'gemini';
-    } catch (err) {
-      stats.geminiUnavailable = true;
-      const warning = `Gemini unavailable (${err.message}); ${useOpenRouter ? 'trying OpenRouter fallback.' : 'using rule-based extraction.'}`;
-      stats.warnings.push(warning);
-      log(warning);
-    }
-  }
-  if (!job && useOpenRouter && stats.aiCandidates < cfg.maxAiJobsPerRun) {
-    stats.aiCandidates++;
-    stats.openRouterCandidates++;
-    try {
-      job = enrichJobWithListingDetails(await extractOpenRouterJob(detail), detail);
-      if (job) extractionMethod = 'openrouter';
-    } catch (err) {
-      stats.openRouterUnavailable = true;
-      const warning = `OpenRouter unavailable (${err.message}); using rule-based extraction for the rest of this run.`;
-      stats.warnings.push(warning);
-      log(warning);
-    }
-  }
-  if (!job) {
-    stats.ruleCandidates++;
-    job = extractor.extract(detail);
-  }
+  stats.ruleCandidates++;
+  job = extractor.extract(detail);
 
   if (job) job.category = classification.category;
 
@@ -174,7 +145,7 @@ async function processItem(src, item, stats, preparedDetail = null, runId = null
     now: new Date(detail.firstSeenAt || Date.now()),
   })}`;
   const cKey = 'c:' + dedupeKey;
-  const post = buildOpportunityPost(classification.category, job, { ...detail, source: src.name }, cfg.channelHandle);
+  const ruleContentHash = contentHash(`${job.title}\n${job.overview || ''}\n${(job.requirements || []).join('\n')}`);
   const similar = classification.category === 'job' && (!cfg.dryRun || cfg.supabaseConfigured)
     ? await opportunityStore.findSimilarJob({ ...job, sourceUrl: detail.url })
     : null;
@@ -185,13 +156,66 @@ async function processItem(src, item, stats, preparedDetail = null, runId = null
     if (runId) await runStore.event(runId, { level: 'info', code: 'DUPLICATE_SIMILAR', message: `Similar opportunity skipped: ${job.title}`, opportunityId: duplicateOpportunityId, data: { duplicateOf: similar && similar.id, canonicalUrl, dedupeKey } });
     return;
   }
+
+  const aiAdapter = options.aiEnhancer || defaultAiEnhancer;
+  const aiEnabled = options.aiEnhancer ? options.aiEnhancer.enabled === true : cfg.geminiEnabled;
+  stats.aiCandidates = Number(stats.aiCandidates) || 0;
+  stats.aiCalls = Number(stats.aiCalls) || 0;
+  const withinAiCap = classification.category === 'job' && stats.aiCandidates < cfg.maxAiJobsPerRun;
+  if (aiEnabled && withinAiCap) {
+    const providers = options.aiEnhancer && Array.isArray(options.aiEnhancer.providers)
+      ? options.aiEnhancer.providers
+      : [
+        {
+          name: 'gemini',
+          enabled: Boolean(cfg.geminiKey && cfg.geminiModel),
+          enhance: ({ beforeRequest }) => extractJob(detail, undefined, { beforeRequest, currentOpportunity: job }),
+        },
+        {
+          name: 'openrouter',
+          enabled: Boolean(cfg.openRouterEnabled && cfg.openRouterApiKey && cfg.openRouterModel),
+          enhance: ({ beforeRequest }) => extractOpenRouterJob(detail, undefined, { ...cfg, currentOpportunity: job }, { beforeRequest }),
+        },
+      ];
+    stats.aiCandidates++;
+    try {
+      const enhanced = await aiAdapter.enhance(job, detail.text, { providers,
+        enabled: true,
+        beforeRequest: async () => {
+          if (stats.aiCalls >= cfg.maxAiCallsPerRun) {
+            const error = new Error('Per-run AI request limit reached.');
+            error.code = 'AI_RUN_LIMIT';
+            throw error;
+          }
+          const allowed = !cfg.supabaseConfigured
+            ? aiBudgetStore.claimLocalDailyCall(cfg.maxAiCallsPerDay)
+            : await aiBudgetStore.claimDailyCall(cfg.maxAiCallsPerDay);
+          if (!allowed) {
+            const error = new Error('Daily AI request limit reached.');
+            error.code = 'AI_DAILY_LIMIT';
+            throw error;
+          }
+          stats.aiCalls++;
+        },
+      });
+      job = enhanced.opportunity;
+      if (enhanced.provider) {
+        extractionMethod = `${enhanced.provider}_enhanced`;
+        if (enhanced.provider === 'openrouter') stats.openRouterCandidates++;
+      }
+    } catch (error) {
+      stats.warnings.push(`AI enhancement unavailable; deterministic extraction continued (${error.message}).`);
+      log(`AI enhancement unavailable; deterministic extraction continued: ${error.message}`);
+    }
+  }
+  const post = buildOpportunityPost(classification.category, job, { ...detail, source: src.name }, cfg.channelHandle);
   let opportunityId = null;
   let queueResult = null;
   const claimData = {
     sourceUrl: detail.url,
     canonicalUrl,
     dedupeKey,
-    contentHash: contentHash(`${job.title}\n${job.overview || ''}\n${(job.requirements || []).join('\n')}`),
+    contentHash: ruleContentHash,
     data: { ...job, source: src.name },
     apply: job.apply,
     publishedAtSource: published && new Date(published.timestamp).toISOString(),
@@ -233,7 +257,7 @@ async function processItem(src, item, stats, preparedDetail = null, runId = null
       return;
     }
   } else if (!cfg.dryRun) {
-    opportunityId = await saveOpportunityState({ url: detail.url, title: job.title, status: 'discovered', data: { ...job, source: src.name }, apply: job.apply, firstSeenAt: detail.firstSeenAt, category: classification.category, relevanceScore: classification.relevance_score, sourceId: src.id });
+    opportunityId = await saveOpportunityState({ url: detail.url, title: job.title, status: 'discovered', data: { ...job, source: src.name }, apply: job.apply, firstSeenAt: detail.firstSeenAt, category: classification.category, relevanceScore: classification.relevance_score, extractionMethod, sourceId: src.id });
     if (classification.category === 'job') {
       const result = await catalog.upsert(createJobRecord(job, detail));
       if (result.created) stats.catalogued++;
@@ -252,6 +276,15 @@ async function processItem(src, item, stats, preparedDetail = null, runId = null
     await store.mark(cKey, { status: 'catalogued', title: job.title });
   }
   if (runId) await runStore.event(runId, { level: 'info', code: cfg.postingEnabled ? 'OPPORTUNITY_QUEUED' : 'OPPORTUNITY_PROCESSED', message: `${cfg.postingEnabled ? 'Queued' : 'Recorded'}: ${job.title}`, opportunityId, data: { canonicalUrl, dedupeKey, category: classification.category, relevance_score: classification.relevance_score } });
+  const candidate = {
+    publishable: true,
+    category: classification.category,
+    extractionMethod,
+    job,
+    messages: post.messages,
+  };
+  if (options.onPublishCandidate) await options.onPublishCandidate(candidate);
+  return candidate;
 }
 
 async function collectTodayCandidates(sources, stats, runId = null) {
@@ -368,6 +401,7 @@ async function runOnce(trigger = 'schedule', selectedSource = null) {
     fetched: 0,
     candidatesChecked: 0,
     aiCandidates: 0,
+    aiCalls: 0,
     openRouterCandidates: 0,
     ruleCandidates: 0,
     geminiUnavailable: false,

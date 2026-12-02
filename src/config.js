@@ -6,10 +6,10 @@ const bool = (v) => String(v).toLowerCase() === 'true';
 const root = path.join(__dirname, '..');
 const dryRun = bool(process.env.DRY_RUN);
 const postingEnabled = !dryRun && bool(process.env.POSTING_ENABLED);
-const geminiEnabled = process.env.GEMINI_ENABLED === undefined ? true : bool(process.env.GEMINI_ENABLED);
+const geminiEnabled = bool(process.env.GEMINI_ENABLED);
 const openRouterApiKey = String(process.env.OPENROUTER_API_KEY || '').trim();
 const openRouterEnabled = process.env.OPENROUTER_ENABLED === undefined
-  ? Boolean(openRouterApiKey)
+  ? false
   : bool(process.env.OPENROUTER_ENABLED);
 const configuredChannelId = String(process.env.TELEGRAM_CHANNEL_ID || '').trim();
 const channelHandle = String(process.env.CHANNEL_HANDLE || '@BikatTech').trim();
@@ -31,10 +31,10 @@ const schedulerMode = 'database';
 
 const cfg = {
   geminiKey: process.env.GEMINI_API_KEY,
-  geminiModel: process.env.GEMINI_MODEL || 'gemini-3.8-flash',
+  geminiModel: String(process.env.GEMINI_MODEL || '').trim(),
   geminiEnabled,
   openRouterApiKey,
-  openRouterModel: String(process.env.OPENROUTER_MODEL || 'openrouter/free').trim(),
+  openRouterModel: String(process.env.OPENROUTER_MODEL || '').trim(),
   openRouterEnabled,
   botToken: process.env.TELEGRAM_BOT_TOKEN,
   channelId: telegramChannelId,
@@ -57,6 +57,8 @@ const cfg = {
   maxPostsPerRun: num(process.env.MAX_POSTS_PER_RUN, 5),
   maxLinksPerSource: num(process.env.MAX_LINKS_PER_SOURCE, 25),
   maxAiJobsPerRun: num(process.env.MAX_AI_JOBS_PER_RUN, 5),
+  maxAiCallsPerRun: num(process.env.MAX_AI_CALLS_PER_RUN, 10),
+  maxAiCallsPerDay: num(process.env.MAX_AI_CALLS_PER_DAY, 50),
   maxRuleCandidatesPerRun: num(process.env.MAX_RULE_CANDIDATES_PER_RUN, 50),
   freshnessHours: num(process.env.FRESHNESS_HOURS, 72),
   memoryBudgetMb: num(process.env.MEMORY_BUDGET_MB, 512),

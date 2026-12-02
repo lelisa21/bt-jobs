@@ -2,8 +2,9 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const request = require('supertest');
 const { createApp } = require('../src/web/app');
+const configDefault = require('../src/config');
 
-function fixture(role='admin') {
+function fixture(role='admin', config=configDefault) {
   const token='session-token'; const csrf='csrf-secret'; const settingsValues=new Map([['TELEGRAM_BOT_TOKEN','private-token']]);
   const authService={
     async resolveSession(value){return value===token?{id:'u1',email:'admin@example.com',role,csrfToken:csrf,tokenHash:'hash'}:null;},
@@ -13,7 +14,7 @@ function fixture(role='admin') {
   const settings={async get(key,fallback=null){return settingsValues.has(key)?settingsValues.get(key):fallback;},async set(key,value){settingsValues.set(key,value);}};
   const sources={async listAll(){return[];},async create(value){return value;},async update(id,value){return{id,...value};},async remove(){},async get(){return null;},async markDueNow(){}};
   const api={async dashboard(){return{counts:{}};},async listOpportunities(filters){return{items:[],total:0,filters};},async opportunity(){return null;},async listChannels(){return[];},async listRuns(){return{items:[],total:0};},async run(){return null;}};
-  const app=createApp({apiDependencies:{authService,settings,sources,api}});
+  const app=createApp({settings:config,apiDependencies:{authService,settings,sources,api}});
   return {app,token,csrf,settingsValues};
 }
 const cookie=(token)=>`bikat_session=${token}`;
@@ -48,6 +49,21 @@ test('settings secret values are write-only and unconfigured settings are metada
   const result=await request(f.app).get('/api/settings').set('Cookie',cookie(f.token));
   assert.equal(result.status,200); assert.deepEqual(result.body.TELEGRAM_BOT_TOKEN,{configured:true});
   assert.equal(JSON.stringify(result.body).includes('private-token'),false);
+});
+
+test('AI settings require an enabled provider and persist editable model identifiers',async()=>{
+  const config={...configDefault,geminiKey:'',geminiModel:'',openRouterApiKey:'',openRouterModel:'',openRouterEnabled:false};
+  const f=fixture('admin',config);
+  const rejected=await request(f.app).patch('/api/settings').set('Cookie',cookie(f.token)).set('x-csrf-token',f.csrf).send({ai_enabled:true});
+  assert.equal(rejected.status,400);
+  const saved=await request(f.app).patch('/api/settings').set('Cookie',cookie(f.token)).set('x-csrf-token',f.csrf).send({ai_enabled:true,GEMINI_API_KEY:'fixture-key',GEMINI_MODEL:'gemini-test-model'});
+  assert.equal(saved.status,200);
+  assert.equal(config.geminiEnabled,true);
+  assert.equal(config.geminiModel,'gemini-test-model');
+  const result=await request(f.app).get('/api/settings').set('Cookie',cookie(f.token));
+  assert.deepEqual(result.body.GEMINI_API_KEY,{configured:true});
+  assert.equal(result.body.GEMINI_MODEL,'gemini-test-model');
+  assert.equal(JSON.stringify(result.body).includes('fixture-key'),false);
 });
 
 test('opportunity filters and mutation bodies return structured validation errors',async()=>{
