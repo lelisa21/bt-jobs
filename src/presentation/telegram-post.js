@@ -46,7 +46,7 @@ function splitPlainText(value, maxLength = BLOCK_LIMIT) {
   return chunks.length ? chunks : [''];
 }
 
-function createBlocks(job, item, handle) {
+function createBlocks(job, item, handle, options = {}) {
   const blocks = [];
   const addBlock = (html, options = {}) => {
     if (!html) return;
@@ -63,16 +63,19 @@ function createBlocks(job, item, handle) {
     addBlock(`<b>${esc(label)}:</b> ${esc(first)}`);
     rest.forEach((part) => addBlock(esc(part)));
   };
-  const addSection = (heading, values, { applySection = false, list = false } = {}) => {
+  const addSection = (heading, values, { applySection = false, list = false, renderItem = null } = {}) => {
     const items = (Array.isArray(values) ? values : [values]).filter((value) => value !== null && value !== undefined && String(value).trim());
     if (!items.length) return;
     addBlock(`<b>${esc(heading)}</b>`, { keepWithNext: true, applySection, sectionHeading: heading });
-    items.forEach((value) => addText(value, {
-      prefix: list ? '- ' : '',
-      continuationPrefix: list ? '  ' : '',
-      applySection,
-      sectionHeading: heading,
-    }));
+    items.forEach((value) => {
+      if (renderItem) renderItem(value);
+      else addText(value, {
+        prefix: list ? '- ' : '',
+        continuationPrefix: list ? '  ' : '',
+        applySection,
+        sectionHeading: heading,
+      });
+    });
   };
 
   const heading = job.company && !job.title.toLowerCase().includes(job.company.toLowerCase())
@@ -85,22 +88,16 @@ function createBlocks(job, item, handle) {
   [
     ['Company', job.company],
     ['Location', job.location],
-    ['Employment Type', job.job_type],
-    ['Work Arrangement', job.work_arrangement],
+    ['Job Type', job.job_type],
     ['Qualification', job.qualification],
+    ['Experience', job.experience],
     ['Vacancies', job.vacancies],
-    ['Salary & Benefits', job.salary_benefits],
     ['Deadline', job.deadline],
-    ['Published', formatPublishedDate(job.posted_at)],
   ].forEach(([label, value]) => addField(label, value));
 
-  if (job.overview) addSection('About the Job', job.overview);
-  addSection('Requirements', job.requirements, { list: true });
-  addSection('Experience', job.experience, { list: true });
+  if (job.overview) addSection('Job Overview', job.overview);
   addSection('Key Responsibilities', job.responsibilities, { list: true });
-  (Array.isArray(job.extra_sections) ? job.extra_sections : [])
-    .forEach((section) => addSection(section.heading, section.items, { list: true }));
-
+  addSection('Requirements', job.requirements, { list: true });
   const apply = job.apply || {};
   const directApplyUrl = isDirectApplicationUrl(apply.url, item.url, 'direct application')
     ? apply.url
@@ -111,28 +108,45 @@ function createBlocks(job, item, handle) {
   }
   if (directApplyUrl) applyLines.push('Use the Apply Here button below to open the application form.');
   if (apply.instructions) applyLines.push(apply.instructions);
-  if (!directApplyUrl && !apply.instructions) applyLines.push('See the Job Details page for application instructions.');
+  if (!directApplyUrl && !apply.instructions && !(apply.emails || []).length && !(apply.phones || []).length && !job.application_location) {
+    applyLines.push(`Apply on ${item.source || 'the source website'} using the source listing.`);
+  }
   if (job.application_location) applyLines.push(`Application Location: ${job.application_location}`);
+  const emailSet = new Set(Array.isArray(apply.emails) ? apply.emails : []);
   if (Array.isArray(apply.emails) && apply.emails.length) {
     applyLines.push('Application Email:');
     applyLines.push(...apply.emails);
-    applyLines.push(`Email Subject: Application for ${job.title}`);
+    applyLines.push(`Email Subject: ${apply.email_subject || `Application for ${job.title}`}`);
   }
   if (Array.isArray(apply.phones) && apply.phones.length) {
     applyLines.push(...apply.phones.map((phone) => `Phone: ${phone}`));
   }
-  addSection('How to Apply', applyLines, { applySection: true });
+  addSection('How to Apply', applyLines, {
+    applySection: true,
+    renderItem: (value) => {
+      if (emailSet.has(value)) addBlock(`<code>${esc(value)}</code>`, { applySection: true, sectionHeading: 'How to Apply' });
+      else addText(value, { applySection: true, sectionHeading: 'How to Apply' });
+    },
+  });
+
+  // Optional source-specific fields follow the required BikatTech job template.
+  (Array.isArray(job.extra_sections) ? job.extra_sections : [])
+    .forEach((section) => addSection(section.heading, section.items, { list: true }));
+  addField('Work Arrangement', job.work_arrangement);
+  addField('Salary & Benefits', job.salary_benefits);
+  addField('Published', formatPublishedDate(job.posted_at));
 
   addText(FOLLOW(handle));
   const hashtags = ['#BikatTech', ...(Array.isArray(job.hashtags) ? job.hashtags.map(tag) : [])];
   addText([...new Set(hashtags)].join(' '));
 
-  return { blocks, buttons: {
-    inline_keyboard: [[
-      ...(directApplyUrl ? [{ text: 'Apply Here', url: directApplyUrl }] : []),
-      { text: 'Job Details', url: item.url },
-    ]],
-  } };
+  const fallback = !directApplyUrl && !apply.instructions && !(apply.emails || []).length &&
+    !(apply.phones || []).length && !job.application_location;
+  const keyboard = [];
+  if (directApplyUrl) keyboard.push({ text: 'Apply Here', url: directApplyUrl });
+  if (fallback) keyboard.push({ text: `Apply on ${item.source || 'source'}`, url: item.url });
+  if (options.showSourceButton && item.url && !fallback) keyboard.push({ text: 'Source', url: item.url });
+  return { blocks, buttons: keyboard.length ? { inline_keyboard: [keyboard] } : null };
 }
 
 function packBlocks(blocks, buttons) {
@@ -192,7 +206,7 @@ function packBlocks(blocks, buttons) {
     }
   }
   const applyMessage = messages.findLastIndex((message) => message.applySection);
-  if (applyMessage >= 0) messages[applyMessage].buttons = buttons;
+  if (applyMessage >= 0 && buttons) messages[applyMessage].buttons = buttons;
   messages.forEach((message) => {
     delete message.applySection;
     delete message.applyHeading;
@@ -206,8 +220,8 @@ function packBlocks(blocks, buttons) {
  * the How to Apply section.
  * @returns {{messages:Array<{text:string,buttons?:object}>,text:string,buttons?:object}}
  */
-function buildPost(job, item, handle = '@BikatTech') {
-  const { blocks, buttons } = createBlocks(job, item, handle);
+function buildPost(job, item, handle = '@BikatTech', options = {}) {
+  const { blocks, buttons } = createBlocks(job, item, handle, options);
   const messages = packBlocks(blocks, buttons);
   return {
     messages,

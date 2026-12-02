@@ -21,10 +21,11 @@ async function hasMany(keys) {
   if (cfg.dryRun && !cfg.supabaseConfigured) return new Set();
   const { data, error } = await getSupabaseClient()
     .from('seen_listings')
-    .select('key')
+    .select('key,status')
     .in('key', keys);
   requireNoError(error, 'seen-listing lookup');
-  return new Set((data || []).map((row) => row.key));
+  const reconsiderable = new Set(['not-published-today', 'missing-published-date', 'candidate-discovered']);
+  return new Set((data || []).filter((row) => !reconsiderable.has(row.status)).map((row) => row.key));
 }
 
 async function mark(key, meta = {}) {

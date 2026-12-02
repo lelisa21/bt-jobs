@@ -9,25 +9,184 @@ const { extractPublicationValue } = require('./publication-date');
 const UA = 'Mozilla/5.0 (compatible; BikatTechBot/1.0; +https://t.me/bikatTech)';
 const rssParser = new Parser({ customFields: { item: [['content:encoded', 'contentEncoded']] } });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const EMAIL_RE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
+const MIN_HOST_DELAY_MS = 1500;
+const RETRIES = 3;
+const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
+const hostQueues = new Map();
+const lastHostRequestAt = new Map();
+const robotsCache = new Map();
+const responseCache = new Map();
 const APPLY_RE = /\b(?:apply|application|how to apply|submit (?:an? )?(?:application|resume|cv))\b/i;
 const APPLY_PATH_RE = /(?:^|\/)(?:job[-_])?(?:application|apply)(?:\/|$)/i;
 const NOT_APPLY_PATH_RE = /\/(?:login|signin|signup|register|career(?:-guide)?|help|faq)(?:\/|$)/i;
 const BAD_PATH = /\/(login|signin|signup|register|about|contact|privacy|terms|category|categories|tag|tags|page|blog|faq|pricing|employers?|companies|company)(\/|$|\?)/i;
 
-async function get(url) {
-  try {
-    const response = await axios.get(url, {
-      headers: { 'User-Agent': UA, 'Accept-Language': 'en', Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' },
-      timeout: 25000,
-      maxRedirects: 5,
-      responseType: 'text',
-    });
-    return response.data;
-  } catch (error) {
-    const status = error.response && error.response.status;
-    throw new Error(`${status ? `HTTP ${status}` : error.message} for ${url}`, { cause: error });
+function enqueueHost(url, operation, minDelay = MIN_HOST_DELAY_MS) {
+  const hostname = new URL(url).hostname.toLowerCase();
+  const previous = hostQueues.get(hostname) || Promise.resolve();
+  const current = previous.catch(() => {}).then(async () => {
+    const wait = (lastHostRequestAt.get(hostname) || 0) + minDelay - Date.now();
+    if (wait > 0) await sleep(wait);
+    lastHostRequestAt.set(hostname, Date.now());
+    return operation();
+  });
+  hostQueues.set(hostname, current.catch(() => {}));
+  if (hostQueues.size > 200) hostQueues.delete(hostQueues.keys().next().value);
+  return current;
+}
+
+function retryDelay(error, attempt) {
+  const value = error.response && error.response.headers && error.response.headers['retry-after'];
+  if (value) {
+    const seconds = Number(value);
+    if (Number.isFinite(seconds)) return Math.max(0, seconds * 1000);
+    const timestamp = Date.parse(value);
+    if (Number.isFinite(timestamp)) return Math.max(0, timestamp - Date.now());
   }
+  return Math.min(30_000, 500 * (2 ** (attempt - 1)) + Math.floor(Math.random() * 300));
+}
+
+async function requestOnce(url, headers = {}, { minDelay = MIN_HOST_DELAY_MS, allowHttpErrors = false, method = 'GET' } = {}) {
+  let lastError;
+  for (let attempt = 1; attempt <= RETRIES; attempt++) {
+    try {
+      const response = await enqueueHost(url, () => axios.request({
+        url,
+        method,
+        headers: {
+          'User-Agent': UA,
+          'Accept-Language': 'en',
+          Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+          ...headers,
+        },
+        timeout: 25000,
+        maxRedirects: 0,
+        maxContentLength: MAX_RESPONSE_BYTES,
+        responseType: 'text',
+        validateStatus: () => true,
+      }), minDelay);
+      if (response.status === 304) return response;
+      if ([301, 302, 303, 307, 308].includes(response.status) && response.headers.location) return response;
+      if (response.status >= 200 && response.status < 300) return response;
+      if (allowHttpErrors) return response;
+      const error = new Error(`HTTP ${response.status}`);
+      error.response = response;
+      throw error;
+    } catch (error) {
+      lastError = error;
+      const status = Number(error.response && error.response.status || 0);
+      const retryable = status === 429 || status >= 500 ||
+        /timeout|network|ECONN|ENOTFOUND|ETIMEDOUT|socket hang up/i.test(error.message || '');
+      if (!retryable || attempt === RETRIES) break;
+      await sleep(retryDelay(error, attempt));
+    }
+  }
+  const status = lastError && lastError.response && lastError.response.status;
+  throw new Error(`${status ? `HTTP ${status}` : lastError.message} for ${url}`, { cause: lastError });
+}
+
+async function request(url, headers = {}, options = {}) {
+  const maxRedirects = 5;
+  let current = url;
+  for (let redirects = 0; redirects <= maxRedirects; redirects++) {
+    if (options.respectRobots !== false) {
+      const parsed = new URL(current);
+      const policy = await robotsPolicy(current);
+      if (policy.status === 401 || policy.status === 403 || !robotsAllowed(policy.body, `${parsed.pathname}${parsed.search}`)) {
+        throw new Error(`Blocked by robots.txt: ${current}`);
+      }
+    }
+    const response = await requestOnce(current, headers, options);
+    if (![301, 302, 303, 307, 308].includes(response.status)) {
+      if (!response.request) response.request = {};
+      if (!response.request._redirectable) response.request._redirectable = {};
+      response.request._redirectable._currentUrl = current;
+      return response;
+    }
+    if (redirects === maxRedirects) throw new Error(`Too many redirects for ${url}`);
+    const location = response.headers.location;
+    if (!location) throw new Error(`Redirect without a Location header for ${current}`);
+    current = new URL(location, current).toString();
+    if (!isSafeDestination(current)) throw new Error(`Blocked unsafe redirect destination: ${current}`);
+  }
+  throw new Error(`Too many redirects for ${url}`);
+}
+
+function robotsAllowed(body, pathname) {
+  const groups = [];
+  let agents = [];
+  let rules = [];
+  const finish = () => { if (agents.length) groups.push({ agents, rules }); };
+  for (const rawLine of String(body || '').split(/\r?\n/)) {
+    const line = rawLine.split('#')[0].trim();
+    if (!line) continue;
+    const colon = line.indexOf(':');
+    if (colon < 0) continue;
+    const name = line.slice(0, colon).trim().toLowerCase();
+    const value = line.slice(colon + 1).trim();
+    if (name === 'user-agent') {
+      if (rules.length) { finish(); agents = []; rules = []; }
+      agents.push(value.toLowerCase());
+    } else if ((name === 'allow' || name === 'disallow') && agents.length && value) {
+      rules.push({ allow: name === 'allow', path: value });
+    }
+  }
+  finish();
+  const exact = groups.filter((group) => group.agents.some((agent) => agent !== '*' && UA.toLowerCase().includes(agent)));
+  const selected = exact.length ? exact : groups.filter((group) => group.agents.includes('*'));
+  const rulesForAgent = selected.flatMap((group) => group.rules)
+    .filter((rule) => pathname.startsWith(rule.path))
+    .sort((a, b) => b.path.length - a.path.length);
+  return !rulesForAgent.length || rulesForAgent[0].allow;
+}
+
+async function robotsPolicy(url) {
+  const parsed = new URL(url);
+  const origin = parsed.origin;
+  const cached = robotsCache.get(origin);
+  if (cached && cached.expiresAt > Date.now()) return cached;
+  let policy = { body: '', status: 404 };
+  try {
+    const response = await request(`${origin}/robots.txt`, {}, { allowHttpErrors: true, respectRobots: false });
+    policy = { body: response.data, status: response.status };
+  } catch (error) {
+    if (/HTTP 401|HTTP 403/.test(error.message)) policy = { body: '', status: 403 };
+    else throw error;
+  }
+  const value = { ...policy, expiresAt: Date.now() + 6 * 60 * 60 * 1000 };
+  robotsCache.set(origin, value);
+  if (robotsCache.size > 300) robotsCache.delete(robotsCache.keys().next().value);
+  return value;
+}
+
+async function getResponse(url, { respectRobots = true, conditional = false, minDelay = MIN_HOST_DELAY_MS } = {}) {
+  const parsed = new URL(url);
+  if (respectRobots) {
+    const policy = await robotsPolicy(url);
+    if (policy.status === 401 || policy.status === 403 || !robotsAllowed(policy.body, `${parsed.pathname}${parsed.search}`)) {
+      throw new Error(`Blocked by robots.txt: ${url}`);
+    }
+  }
+  const cached = responseCache.get(url);
+  const headers = {};
+  if (conditional && cached && cached.etag) headers['If-None-Match'] = cached.etag;
+  if (conditional && cached && cached.lastModified) headers['If-Modified-Since'] = cached.lastModified;
+  const response = await request(url, headers, { minDelay, respectRobots });
+  if (response.status === 304 && cached) return { data: cached.data, unchanged: true };
+  const entry = {
+    data: response.data,
+    etag: response.headers.etag || null,
+    lastModified: response.headers['last-modified'] || null,
+    updatedAt: Date.now(),
+  };
+  responseCache.delete(url);
+  responseCache.set(url, entry);
+  if (responseCache.size > 1000) responseCache.delete(responseCache.keys().next().value);
+  return { data: entry.data, unchanged: false };
+}
+
+async function get(url, options) {
+  return (await getResponse(url, options)).data;
 }
 
 const clean = (s) =>
@@ -140,7 +299,13 @@ function listTelegram(source, html) {
 }
 
 async function listItems(source) {
-  const body = await get(source.url);
+  const response = await getResponse(source.url, {
+    respectRobots: source.respect_robots !== false && source.respectRobots !== false,
+    conditional: true,
+    minDelay: Number.isFinite(source.min_request_delay_ms) ? source.min_request_delay_ms : MIN_HOST_DELAY_MS,
+  });
+  if (response.unchanged) return Object.assign([], { unchanged: true });
+  const body = response.data;
   const type = source.type || (/<(rss|feed)[\s>]/i.test(body.slice(0, 2000)) ? 'rss' : 'html');
   if (type === 'rss') return listRss(source, body);
   if (type === 'telegram') return listTelegram(source, body);
@@ -151,9 +316,26 @@ async function listItems(source) {
 
 function candidatesFrom($, base, text) {
   const out = new Set();
+  const sourceHost = new URL(base).hostname.replace(/^www\./i, '').toLowerCase();
+  const emailCandidates = new Map();
+  const addEmail = (addressValue, subject, context = '') => {
+    const address = String(addressValue || '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) return;
+    const domain = address.split('@')[1];
+    if (domain === sourceHost || domain.endsWith(`.${sourceHost}`)) return;
+    if (/^(?:noreply|no-reply|support|help|info)\b/i.test(address.split('@')[0])) return;
+    if (!/\b(?:apply|application|submit|send (?:your )?(?:cv|resume)|email your)\b/i.test(context)) return;
+    const score = /\bhow to apply\b/i.test(context) ? 3 : /\b(?:apply|application|submit)\b/i.test(context) ? 2 : 1;
+    const previous = emailCandidates.get(address);
+    if (!previous || score > previous.score) emailCandidates.set(address, { score, subject: subject || previous?.subject || null });
+  };
   const addUrl = (label, href) => {
     const url = absolute(href, base);
-    if (url && isDirectApplicationUrl(url.href, base, label)) {
+    const page = new URL(base);
+    const isSameHostApplyRedirect = url && APPLY_RE.test(label) &&
+      host(url.hostname) === host(page.hostname) && APPLY_PATH_RE.test(url.pathname) &&
+      url.href !== page.href && !NOT_APPLY_PATH_RE.test(url.pathname);
+    if (url && (isDirectApplicationUrl(url.href, base, label) || isSameHostApplyRedirect)) {
       out.add(`"${label || 'Application'}" -> ${url}`);
     }
   };
@@ -166,7 +348,15 @@ function candidatesFrom($, base, text) {
     ].filter(Boolean).join(' ')).replace(/\n/g, ' ').slice(0, 120);
     const url = absolute(href, base);
     const applicationPath = url && APPLY_PATH_RE.test(url.pathname);
-    if (/^mailto:/i.test(href)) out.add(`email -> ${href.replace(/^mailto:/i, '').split('?')[0]}`);
+    if (/^mailto:/i.test(href)) {
+      try {
+        const mailto = new URL(href);
+        const address = decodeURIComponent(mailto.pathname).split(',')[0].trim();
+        const subject = mailto.searchParams.get('subject');
+        const context = [label, $(a).parent().text()].join(' ');
+        addEmail(address, subject, context);
+      } catch {}
+    }
     else if (/^tel:/i.test(href)) out.add(`phone -> ${href.replace(/^tel:/i, '')}`);
     else if (url && (APPLY_RE.test(label) || applicationPath) &&
         (applicationPath || !NOT_APPLY_PATH_RE.test(url.pathname))) addUrl(label, href);
@@ -216,8 +406,81 @@ function candidatesFrom($, base, text) {
       addUrl(context.trim().slice(-120) || 'Application URL', href);
     }
   }
-  for (const e of text.match(EMAIL_RE) || []) out.add(`email -> ${e}`);
+  const lines = String(text || '').split(/\r?\n/);
+  const emailPattern = /[A-Z0-9._%+-]+\s*(?:@|\[at\]|\(at\)|\s+at\s+)\s*[A-Z0-9.-]+\s*(?:\.|\[dot\]|\(dot\)|\s+dot\s+)\s*[A-Z]{2,}/gi;
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index];
+    const context = lines.slice(Math.max(0, index - 2), Math.min(lines.length, index + 3)).join(' ');
+    const proximity = /\b(apply|application|submit|send (?:your )?(?:cv|resume)|email your)\b/i.test(context);
+    if (!proximity) continue;
+    for (const match of line.matchAll(emailPattern)) {
+      const address = match[0]
+        .replace(/\s*(?:\[at\]|\(at\)|\s+at\s+)\s*/i, '@')
+        .replace(/\s*(?:\[dot\]|\(dot\)|\s+dot\s+)\s*/ig, '.')
+        .replace(/\s+/g, '')
+        .toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) continue;
+      const domain = address.split('@')[1] || '';
+      if (domain === sourceHost || domain.endsWith(`.${sourceHost}`)) continue;
+      if (/^(?:noreply|no-reply|support|help|info)\b/i.test(address.split('@')[0])) continue;
+      addEmail(address, null, context);
+    }
+  }
+  [...emailCandidates.entries()]
+    .sort((left, right) => right[1].score - left[1].score)
+    .forEach(([email, candidate]) => out.add(`email -> ${email}${candidate.subject ? `; subject -> ${candidate.subject}` : ''}`));
   return [...out];
+}
+
+function finalResponseUrl(response, fallback) {
+  return response.request && response.request.res && response.request.res.responseUrl ||
+    response.request && response.request._redirectable && response.request._redirectable._currentUrl ||
+    fallback;
+}
+
+function isSafeDestination(value) {
+  try {
+    const url = new URL(value);
+    const host = url.hostname.toLowerCase();
+    if (!['http:', 'https:'].includes(url.protocol)) return false;
+    if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local')) return false;
+    if (/^(?:127\.|10\.|192\.168\.|169\.254\.|0\.)/.test(host)) return false;
+    const private172 = host.match(/^172\.(\d+)\./);
+    if (private172 && Number(private172[1]) >= 16 && Number(private172[1]) <= 31) return false;
+    return true;
+  } catch { return false; }
+}
+
+async function resolveApplicationCandidates(candidates, listingUrl, { requestFn = request, robotsFn = robotsPolicy } = {}) {
+  const resolved = [];
+  for (const candidate of candidates) {
+    const match = String(candidate).match(/->\s*(https?:\/\/\S+)/i);
+    if (!match) { resolved.push(candidate); continue; }
+    const original = match[1].replace(/[),.;\]]+$/, '');
+    if (!isSafeDestination(original)) continue;
+    try {
+      const policy = await robotsFn(original);
+      const parsed = new URL(original);
+      if (policy.status === 401 || policy.status === 403 || !robotsAllowed(policy.body, `${parsed.pathname}${parsed.search}`)) continue;
+      let response;
+      try {
+        response = await requestFn(original, {}, { method: 'HEAD', allowHttpErrors: true });
+        if ([403, 405, 501].includes(response.status)) {
+          response = await requestFn(original, {}, { allowHttpErrors: true });
+        }
+      } catch (error) {
+        if (/Blocked by robots\.txt/.test(error.message)) throw error;
+        response = await requestFn(original, {}, { allowHttpErrors: true });
+      }
+      const finalUrl = finalResponseUrl(response, original);
+      if (!isSafeDestination(finalUrl)) continue;
+      const label = candidate.slice(0, candidate.indexOf('->')).trim();
+      if (isDirectApplicationUrl(finalUrl, listingUrl, label)) resolved.push(`${label} -> ${finalUrl}`);
+    } catch {
+      // An unresolved destination is safer to omit than to publish as verified.
+    }
+  }
+  return resolved;
 }
 
 function schemaText(value) {
@@ -329,7 +592,10 @@ async function fetchDetail(source, item) {
   }
   let html;
   try {
-    html = await get(item.url);
+    html = await get(item.url, {
+      respectRobots: source.respect_robots !== false && source.respectRobots !== false,
+      minDelay: Number.isFinite(source.min_request_delay_ms) ? source.min_request_delay_ms : MIN_HOST_DELAY_MS,
+    });
   } catch (err) {
     if (item.text) {
       return {
@@ -377,11 +643,14 @@ async function fetchDetail(source, item) {
   // candidates are read from the full DOM before removal would hide footers etc.
   const $full = cheerio.load(html);
   $full('script, style, noscript, svg, nav, header, footer, aside, iframe').remove();
-  const candidates = candidatesFrom($full, item.url, text);
+  const rawCandidates = candidatesFrom($full, item.url, text);
   if (jobPosting && jobPosting.applicationUrl) {
     const application = absolute(jobPosting.applicationUrl, item.url);
-    if (application) candidates.unshift(`"Structured application URL" -> ${application}`);
+    if (application) rawCandidates.unshift(`"Structured application URL" -> ${application}`);
   }
+  const candidates = source.resolve_application_links === false
+    ? rawCandidates
+    : await resolveApplicationCandidates(rawCandidates, item.url);
   return {
     source: source.name,
     url: item.url,
@@ -412,4 +681,4 @@ function loadSources() {
   return list;
 }
 
-module.exports = { listItems, fetchDetail, loadSources, sleep };
+module.exports = { listItems, fetchDetail, loadSources, sleep, robotsAllowed, resolveApplicationCandidates, getResponse, candidatesFrom };

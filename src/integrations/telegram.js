@@ -26,7 +26,10 @@ function createTelegramClient(settings = cfg, baseFetch = fetch) {
         throw new Error(`Telegram request failed: ${error.description || error.message}`, { cause: error });
       }
     }
-    throw new Error(`Telegram request failed after retries: ${lastError && (lastError.description || lastError.message)}`);
+    const failure = new Error(`Telegram request failed after retries: ${lastError && (lastError.description || lastError.message)}`, { cause: lastError });
+    failure.ambiguous = Boolean(lastError && !Number(lastError.error_code || lastError.statusCode || lastError.response && lastError.response.status) &&
+      /fetch failed|network|ECONN|ENOTFOUND|ETIMEDOUT|timed? ?out|socket hang up/i.test(lastError.message || ''));
+    throw failure;
   }
 
   async function getBot() {

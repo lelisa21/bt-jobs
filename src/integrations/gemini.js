@@ -70,6 +70,8 @@ function normalize(j) {
       phones: arr(a.phones),
       url: str(a.url),
       instructions: str(a.instructions),
+      email_subject: str(a.email_subject),
+      resolved_from: str(a.resolved_from),
     },
     hashtags: arr(j.hashtags),
   };

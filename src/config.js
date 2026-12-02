@@ -57,6 +57,7 @@ const cfg = {
   maxLinksPerSource: num(process.env.MAX_LINKS_PER_SOURCE, 100),
   maxAiJobsPerRun: num(process.env.MAX_AI_JOBS_PER_RUN, 5),
   maxRuleCandidatesPerRun: num(process.env.MAX_RULE_CANDIDATES_PER_RUN, 50),
+  freshnessHours: num(process.env.FRESHNESS_HOURS, 72),
   jobTimeZone: process.env.JOB_TIME_ZONE || 'Africa/Addis_Ababa',
   dryRun,
   postingEnabled,

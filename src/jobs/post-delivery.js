@@ -37,6 +37,9 @@ async function deliverPost({
   dmChatId,
 }) {
   const existing = await store.get(sourceKey);
+  if (existing && existing.status === 'needs_review') {
+    throw new Error('This Telegram send has an ambiguous outcome and needs review before retrying');
+  }
   const previous = existing && existing.metadata || {};
   const resumingChannel = existing && existing.status === 'channel-posting' &&
     Array.isArray(previous.deliveryMessages) && previous.deliveryMessages.length;
@@ -76,23 +79,39 @@ async function deliverPost({
     }
   }
 
-  channelMessageIds = await sendSequence({
-    messages: channelMessages,
-    sentCount: channelSentCount,
-    messageIds: channelMessageIds,
-    sendPost,
-    onProgress: async (sent, ids) => {
-      channelSentCount = sent;
-      channelMessageIds = ids;
-      await store.mark(sourceKey, {
-        status: 'channel-posting',
+  try {
+    channelMessageIds = await sendSequence({
+      messages: channelMessages,
+      sentCount: channelSentCount,
+      messageIds: channelMessageIds,
+      sendPost,
+      onProgress: async (sent, ids) => {
+        channelSentCount = sent;
+        channelMessageIds = ids;
+        await store.mark(sourceKey, {
+          status: 'channel-posting',
+          ...state,
+          channelSentCount: sent,
+          channelMessageIds: ids,
+          channelMessageId: ids[0],
+        });
+      },
+    });
+  } catch (error) {
+    if (error.ambiguous) {
+      const reviewState = {
+        status: 'needs_review',
         ...state,
-        channelSentCount: sent,
-        channelMessageIds: ids,
-        channelMessageId: ids[0],
-      });
-    },
-  });
+        channelSentCount,
+        channelMessageIds,
+        channelMessageId: channelMessageIds[0] || null,
+        lastError: error.message,
+      };
+      await store.mark(sourceKey, reviewState);
+      if (savedCanonicalKey) await store.mark(savedCanonicalKey, { status: 'needs_review', title, sourceKey, sourceUrl, lastError: error.message });
+    }
+    throw error;
+  }
 
   if (savedCanonicalKey) {
     await store.mark(savedCanonicalKey, { status: 'posted', title });

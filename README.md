@@ -5,11 +5,11 @@ A searchable public catalog of Ethiopian technology jobs, backed by an automated
 For the full local and GitHub Actions setup, previewing, Telegram publishing, source management, and troubleshooting walkthrough, see the [Telegram Automation Setup and Operating Guide](docs/TELEGRAM_AUTOMATION_GUIDE.md).
 
 ```
-sources.json -> date-aware source adapters -> today's technology listings
-             -> newest-first extraction -> searchable portal and Telegram
+sources.json -> freshness-aware source adapters -> technology listings
+             -> freshness-window extraction -> searchable portal and Telegram
 ```
 
-The automation accepts only listings with a verifiable publication date matching today in `Africa/Addis_Ababa`, filters technology roles, and sorts eligible jobs newest-first across enabled sources. Listings without a verifiable date are skipped rather than risk reposting old jobs. Gemini is optional; the deterministic extractor works without it. Telegram posts use readable labeled sections and bullets. Long posts are split into ordered messages without clipping source sections, and application buttons are attached to the **How to Apply** section when a distinct direct application URL is available.
+The automation filters technology roles and sorts eligible jobs newest-first across enabled sources. Listings inside the configured freshness window (default 72 hours) can be published; when a source has no date, the system uses the first time it sees the listing. Gemini is optional; the deterministic extractor works without it. Telegram posts use the BikatTech field order and readable bullets. Long posts are split into ordered messages without clipping source sections, and a direct application button is attached to the **How to Apply** section when a destination is available.
 
 The jobs website also links to [BikatTech CV Studio](https://bikatech-cv-studio.vercel.app/) for creating or improving an application CV. CV Studio is maintained as a separate BikatTech product and is not embedded or cloned into this repository.
 
@@ -17,7 +17,7 @@ The jobs website also links to [BikatTech CV Studio](https://bikatech-cv-studio.
 
 The `.github/workflows/telegram-automation.yml` workflow runs hourly on GitHub-hosted runners, even when your computer is off. For a no-monthly-cost setup, use a **public GitHub repository**: standard hosted runners are free for public repositories. Scheduled workflows can be delayed by GitHub, so this is periodic best-effort automation—not a guaranteed exact-time service.
 
-Supabase persists deduplication state, jobs, publish history, and a shared run lock. The workflow exports changed job records to `public/data/jobs.json` for the static site. Runs are serialized across GitHub Actions and a local cron process. A first run can publish only technology listings verifiably posted today; old or undated listings cannot trigger a backlog of posts.
+Supabase persists deduplication state, jobs, publish history, run history, and a shared run lock. The workflow exports changed job records to `public/data/jobs.json` for the static site. Runs are serialized across GitHub Actions and a local cron process. Listings older than the configured freshness window are excluded; an undated listing is timed from first discovery.
 
 ### One-time GitHub setup
 
@@ -33,9 +33,9 @@ Supabase persists deduplication state, jobs, publish history, and a shared run l
    `GEMINI_API_KEY` is optional; the automation can filter clear technology-role titles and build a source-linked post without Gemini. Add the key only if you want AI extraction when available.
    The workflow sends each published job to this private chat as well as the channel. Start `@bikatTech_bot`, obtain your numeric private chat ID from your bot updates, and add it as `TELEGRAM_DM_CHAT_ID` under `bt-env`. Never paste it into chat or logs.
 4. Keep the repository variable `ENABLE_TELEGRAM_POSTING` unset or set to `false` until the bot has been confirmed as an administrator with **Post Messages** enabled.
-5. Open **Actions → BikatTech Telegram automation → Run workflow** and run with **Preview only** checked. It fetches live pages and prints only today's eligible posts without sending or saving state.
+5. Open **Actions → BikatTech Telegram automation → Run workflow** and run with **Preview only** checked. It fetches live pages and prints eligible posts inside the freshness window without sending or saving state.
 6. To verify bot permissions without scraping or posting, run with **Check Telegram channel only** checked. This verifies both the channel admin permission and the configured private chat. If it fails, fix the relevant configuration and retry.
-7. To test real delivery, check **Allow this manual run to publish** while the channel is still `@edevelopers`. If no verified technology listing was published today, the workflow sends nothing; it never substitutes an older job. After testing, scheduled runs can publish up to `MAX_POSTS_PER_RUN` jobs (default `2`) per hourly cycle by setting `ENABLE_TELEGRAM_POSTING` to `true`.
+7. To test real delivery, check **Allow this manual run to publish** while the channel is still `@edevelopers`. The workflow only publishes technology listings inside the freshness window. After testing, scheduled runs can publish up to `MAX_POSTS_PER_RUN` jobs (default `2`) per hourly cycle by setting `ENABLE_TELEGRAM_POSTING` to `true`.
 
 `GEMINI_ENABLED` defaults to `true`; if Gemini is unavailable or its quota is exhausted, a configured OpenRouter model is tried before the local rule-based extractor. OpenRouter is an optional inference API fallback, not a model-training service; its free model routing and quotas are best-effort. Without either AI provider, the deterministic extractor still runs. `MAX_AI_JOBS_PER_RUN` limits AI-classified listings (default `5`); `MAX_RULE_CANDIDATES_PER_RUN` limits rule-filtered listings (default `50`). The workflow caps each run at 30 minutes. A Telegram network timeout can still be ambiguous if Telegram accepted a message but the runner never received its response; check the channel before manually retrying such a run.
 
@@ -91,7 +91,7 @@ Set the HTTPS `SUPABASE_URL`, the server-only `SUPABASE_SECRET_KEY`, `SUPABASE_D
 npm run migrate
 ```
 
-The migration command connects directly to Postgres using `SUPABASE_DB_URL`; the application uses the HTTPS API URL in `SUPABASE_URL`. Do not put the database connection URI in `SUPABASE_URL`.
+The migration command connects directly to Postgres using `SUPABASE_DB_URL`; the application uses the HTTPS API URL in `SUPABASE_URL`. Do not put the database connection URI in `SUPABASE_URL`. The append-only reliability migration adds opportunity and run history tables. After applying it, `npm run migrate-opportunities` copies legacy catalog and seen-listing records into the new table. The import is idempotent and insert-only; review its output before switching automation to the new repositories.
 
 ### Collect jobs without publishing to Telegram
 
@@ -116,7 +116,7 @@ POSTING_ENABLED=true
 DRY_RUN=false
 ```
 
-The date gate prevents a first run from posting older jobs, so no seed-only cycle is needed. A listing is posted only if its source date is verifiable and matches today in the configured time zone.
+Freshness defaults to 72 hours (`FRESHNESS_HOURS`) and can be overridden per source in `sources.json` with `freshness_hours`. An undated listing uses its recorded first-seen time.
 
 `DRY_RUN=true` is a no-persistence preview: it does not save catalog or seen state and does not send automated Telegram posts. It still fetches sources and may call Gemini.
 
@@ -168,9 +168,10 @@ Source settings in `sources.json`:
 | `DRY_RUN` | Preview only; no catalog/state persistence and no automated send |
 | `MAX_AI_JOBS_PER_RUN` | Gemini extraction calls per run (default `5`) |
 | `MAX_RULE_CANDIDATES_PER_RUN` | Rule-filtered candidates processed per run (default `50`) |
+| `FRESHNESS_HOURS` | Default publication freshness window (default `72`) |
 | `MAX_POSTS_PER_RUN` | Telegram post cap per run (default `5`) |
 | `MAX_LINKS_PER_SOURCE` | Fresh listing cap per source (default `100`) |
-| `JOB_TIME_ZONE` | Calendar day used for today's-only posting (default `Africa/Addis_Ababa`) |
+| `JOB_TIME_ZONE` | Time zone used when parsing relative source dates (default `Africa/Addis_Ababa`) |
 | `JOB_CATALOG_FILE` | Public catalog path (default `./public/data/jobs.json`) |
 | `GEMINI_MODEL` | Model name (default `gemini-3.8-flash`) |
 | `HOST`, `PORT` | Local bind address and port (defaults `127.0.0.1`, `3000`) |

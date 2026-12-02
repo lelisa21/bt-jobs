@@ -101,3 +101,28 @@ test('resumes private multipart delivery without resending successful parts', as
   assert.equal(store.rows.get('source').status, 'posted');
   assert.equal(store.rows.get('source').dmPending, false);
 });
+
+test('marks an ambiguous Telegram timeout for review and blocks automatic resend', async () => {
+  const store = createStore();
+  let sends = 0;
+  const sendPost = async () => {
+    sends++;
+    const error = new Error('request timed out');
+    error.ambiguous = true;
+    throw error;
+  };
+  const delivery = {
+    store,
+    sendPost,
+    sourceKey: 'source',
+    canonicalKey: 'canonical',
+    title: 'Software Developer',
+    sourceUrl: 'https://jobs.example/detail/123',
+    messages: [{ text: 'Software Developer' }],
+  };
+
+  await assert.rejects(deliverPost(delivery), /timed out/);
+  assert.equal(store.rows.get('source').status, 'needs_review');
+  await assert.rejects(deliverPost(delivery), /needs review/);
+  assert.equal(sends, 1);
+});

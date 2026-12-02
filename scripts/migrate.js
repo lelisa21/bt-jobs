@@ -54,6 +54,11 @@ async function verifySchema(client) {
       to_regclass('public.jobs') is not null as jobs,
       to_regclass('public.publish_logs') is not null as publish_logs,
       to_regclass('public.automation_locks') is not null as automation_locks,
+      to_regclass('public.sources') is not null as sources,
+      to_regclass('public.opportunities') is not null as opportunities,
+      to_regclass('public.runs') is not null as runs,
+      to_regclass('public.run_events') is not null as run_events,
+      to_regprocedure('public.claim_opportunity_for_publish(jsonb)') is not null as claim_opportunity,
       to_regprocedure('public.acquire_automation_lock(text,integer)') is not null as acquire_lock,
       to_regprocedure('public.release_automation_lock(text)') is not null as release_lock
   `);

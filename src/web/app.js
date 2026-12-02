@@ -10,6 +10,8 @@ const catalog = require('../storage/job-catalog-store');
 const { createJobRecord } = require('../jobs/job-record');
 const { buildPost } = require('../presentation/telegram-post');
 const { deliverPost } = require('../jobs/post-delivery');
+const opportunityStore = require('../storage/opportunity-store');
+const { canonicalizeUrl, createJobDedupeKey } = require('../jobs/dedupe');
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const splitLines = (value) => String(value || '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
@@ -198,17 +200,36 @@ ${settings.postingEnabled ? `<h2>Compose a job post</h2>
       const detail = { url: detailsUrl, source: 'Admin' };
       const record = createJobRecord(job, detail);
       const sourceKey = `u:${hash(detailsUrl)}`;
-      const canonicalKey = `c:${hash(`${normalized(job.title)}|${normalized(job.company)}`)}`;
+      const canonicalUrl = canonicalizeUrl(detailsUrl);
+      const dedupeKey = createJobDedupeKey({
+        title: job.title,
+        company: job.company,
+        location: job.location,
+        applyUrl: job.apply.url,
+        sourceUrl: canonicalUrl,
+        publishedAt: job.posted_at,
+      });
+      const canonicalKey = `c:${dedupeKey}`;
       const existing = await seenStore.get(canonicalKey);
       if (existing && existing.status !== 'catalogued') {
         return back(false, 'This job has already been published or processed; duplicate post blocked.');
       }
       const sourceExisting = await seenStore.get(sourceKey);
-      if (sourceExisting && ['channel-posting', 'posted', 'channel-posted-dm-pending'].includes(sourceExisting.status)) {
+      if (sourceExisting && ['channel-posting', 'needs_review', 'posted', 'channel-posted-dm-pending'].includes(sourceExisting.status)) {
         return back(false, 'This job details URL has already been posted; duplicate post blocked.');
       }
 
       const post = buildPost(job, detail, settings.channelHandle);
+      const claim = await opportunityStore.claimForPublish({
+        sourceUrl: detailsUrl,
+        canonicalUrl,
+        dedupeKey,
+        data: job,
+        apply: job.apply,
+        deadline: job.deadline_iso,
+        extractionMethod: 'manual',
+      });
+      if (!claim.claimed) return back(false, 'This opportunity is already queued or published.');
       await catalog.upsert(record);
       const delivery = await deliverPost({
         store: seenStore,
@@ -220,6 +241,7 @@ ${settings.postingEnabled ? `<h2>Compose a job post</h2>
         messages: post.messages,
         dmChatId: settings.telegramDmEnabled ? settings.telegramDmChatId : null,
       });
+      await opportunityStore.updateStatus(claim.opportunityId, 'published');
       await publishLog.append({
         trigger: 'admin-manual',
         status: delivery.dmError ? 'channel-posted-dm-pending' : 'posted',

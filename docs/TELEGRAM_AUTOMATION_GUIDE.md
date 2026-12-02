@@ -5,14 +5,14 @@ This guide covers setting up, previewing, operating, and troubleshooting the job
 ## What the system does
 
 1. Reads enabled source definitions from `sources.json` and fetches their listing and detail pages.
-2. Accepts only listings with a verifiable publication date matching today in `Africa/Addis_Ababa`.
+2. Accepts listings within the default 72-hour freshness window. A listing without a source date is aged from its first-seen time; `FRESHNESS_HOURS` and per-source `freshness_hours` can change the window.
 3. Filters for technology roles. Gemini extraction is optional; the deterministic rule-based extractor works without an API key.
 4. Saves job records, deduplication state, delivery progress, and publish history in Supabase when not in preview mode.
 5. Publishes to the configured Telegram channel when publishing is enabled. A private copy can also be sent when direct-message delivery is enabled.
 
-Listings that are old, undated, non-technology, or already processed are not posted by the scheduled collector. It does not backfill old jobs to make a run appear successful. An administrator can use the manual-post form for an individually reviewed post; that is an intentional override of the automated date and role filters.
+Listings that are expired, outside the freshness window, non-technology, or already processed are not posted by the scheduled collector. An administrator can use the manual-post form for an individually reviewed post; that is an intentional override of automated freshness and role filters.
 
-Long posts are split into ordered Telegram messages rather than clipped. A direct application URL is kept separate from the source listing URL, when one is found. The **Apply Here** and **Job Details** buttons are attached to the message containing the end of the **How to Apply** section. The collector looks for explicit application links, application-like URL paths, application data attributes, form-action controls, and structured JobPosting URLs. It does not invent an application link if none is present.
+Long posts are split into ordered Telegram messages rather than clipped. A direct application URL is kept separate from the source listing URL, when one is found, and is shown as **Apply Here**. The collector looks for explicit application links, resolves supported redirects, checks application-like URL paths, application data attributes, form-action controls, structured JobPosting URLs, and application contacts near the instructions. It does not invent an application link; when no application path is available, it labels the source listing as the fallback destination.
 
 For multipart delivery, the system stores progress after each Telegram API call and resumes at the first part whose delivery was not confirmed. Telegram does not provide an idempotency key for sending messages: if Telegram accepts a message but its response is lost, that single uncertain part may be repeated on retry. Check the channel before manually retrying a run with a network timeout.
 
@@ -199,7 +199,7 @@ Enabled platforms and selectors are configured in `sources.json`. Each source ca
 | `allowExternal` | Whether listing links may leave the source's host |
 | `enabled` | Set to `false` to disable a source |
 
-`RESOURCE_URL` can add comma-separated ad-hoc URLs. Check each site's terms and robots policy before collecting or reposting its content, and keep the original listing URL visible through the Job Details button.
+`RESOURCE_URL` can add comma-separated ad-hoc URLs. Check each site's terms and robots policy before collecting or reposting its content. The publisher respects robots.txt and retains source attribution in the catalog.
 
 Common operating limits:
 
@@ -243,7 +243,7 @@ Omit `--no-ai` to also use configured Gemini/OpenRouter extraction. This refresh
 | Bot cannot be verified as administrator | Confirm the channel ID and handle, then re-add the bot as an administrator with **Post Messages** permission. Run `npm run check-channel` again. |
 | No job appears in a run | Inspect Actions logs or the local console. The listing may be old, undated, non-technology, already processed, or the source may be unavailable. No qualifying listing means no post. |
 | Source returns zero listings or errors | Check the source URL and selectors in `sources.json`; platforms can change markup or temporarily block requests. Disable a broken source rather than treating an empty result as success. |
-| Apply button is absent | The source may not expose a distinct HTTP(S) application URL. The post still includes the Job Details button and any extracted instructions or contacts. Review the source before manually adding a direct URL. |
+| Apply button is absent | The source may not expose a distinct HTTP(S) application URL. The post includes extracted instructions or contacts; if no application path exists, it labels the source listing as the fallback. Review the source before manually adding a direct URL. |
 | A post was split into multiple messages | This is expected for long listings; all chunks are sent in order. The buttons appear on the chunk containing the end of **How to Apply**. |
 | Delivery was interrupted | The next run resumes confirmed progress automatically. If a timeout occurred after Telegram accepted a message but before the response reached the app, check the channel for that uncertain chunk before retrying. |
 | No GitHub schedule run appears at the exact hour | Scheduled Actions are best-effort. Check **Actions**, workflow status, repository settings, `bt-env` secrets, and whether scheduled workflows are enabled. |

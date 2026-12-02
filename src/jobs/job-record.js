@@ -2,12 +2,6 @@ const crypto = require('crypto');
 
 const text = (value) => typeof value === 'string' && value.trim() ? value.trim() : null;
 const list = (value) => Array.isArray(value) ? value.map(text).filter(Boolean) : [];
-const normalized = (value) => String(value || '')
-  .normalize('NFKC')
-  .toLowerCase()
-  .replace(/[^\p{L}\p{N}]+/gu, ' ')
-  .trim();
-
 function createJobRecord(job, detail, now = new Date().toISOString()) {
   const title = text(job.title);
   const company = text(job.company);
@@ -15,10 +9,9 @@ function createJobRecord(job, detail, now = new Date().toISOString()) {
   if (!title) throw new Error('Cannot save a job without a title');
   if (!sourceUrl || !/^https?:\/\//i.test(sourceUrl)) throw new Error('Cannot save a job without a valid source URL');
 
-  const normalizedTitle = normalized(title);
-  const identity = normalizedTitle
-    ? `${normalizedTitle}|${normalized(company)}`
-    : sourceUrl;
+  const normalizedTitle = title.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const normalizedCompany = String(company || '').normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const identity = normalizedTitle ? `${normalizedTitle}|${normalizedCompany}` : sourceUrl;
   const id = crypto.createHash('sha256').update(identity).digest('hex').slice(0, 24);
   const apply = job.apply || {};
 
@@ -49,6 +42,8 @@ function createJobRecord(job, detail, now = new Date().toISOString()) {
       phones: list(apply.phones),
       url: text(apply.url),
       instructions: text(apply.instructions),
+      emailSubject: text(apply.email_subject),
+      resolvedFrom: text(apply.resolved_from),
     },
     hashtags: list(job.hashtags),
     sources: [{ name: text(detail.source) || 'Unknown source', url: sourceUrl }],

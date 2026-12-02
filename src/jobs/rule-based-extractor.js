@@ -235,9 +235,14 @@ function extractListingDetails(detail) {
   const applySection = sections.howToApply || [];
   const phoneFromText = text.match(/\b(?:tel(?:ephone)?|phone)\.?\s*[:\-]?\s*([+\d][\d\s().-]{5,}\d)/i)?.[1];
   const candidates = Array.isArray(detail.candidates) ? detail.candidates : [];
-  const emails = [...new Set(candidates
-    .map((candidate) => String(candidate).match(/^email\s*->\s*(.+)$/i)?.[1])
-    .filter(Boolean))];
+  const emailCandidates = candidates
+    .map((candidate) => {
+      const match = String(candidate).match(/^email\s*->\s*([^;]+)(?:;\s*subject\s*->\s*(.+))?$/i);
+      return match ? { email: clean(match[1]), subject: clean(match[2] || '') || null } : null;
+    })
+    .filter(Boolean);
+  const emails = [...new Set(emailCandidates.map(({ email }) => email))];
+  const emailSubject = emailCandidates.find(({ subject }) => subject)?.subject || null;
   const phones = [...new Set([
     ...candidates.map((candidate) => String(candidate).match(/^phone\s*->\s*(.+)$/i)?.[1]).filter(Boolean),
     phoneFromText && clean(phoneFromText),
@@ -262,7 +267,7 @@ function extractListingDetails(detail) {
         : /forms\.gle|docs\.google\.com\/forms|forms\.office\.com|typeform|jotform/i.test(parsed.hostname + parsed.pathname)
           ? 1
           : 2;
-      return { url: parsed.href, score };
+      return { url: parsed.href, score, resolvedFrom: value.slice(0, value.indexOf('->')).replace(/["']/g, '').trim() || 'source listing' };
     })
     .filter(Boolean)
     .sort((left, right) => left.score - right.score);
@@ -317,6 +322,8 @@ function extractListingDetails(detail) {
       phones,
       url: applicationUrl,
       instructions,
+      email_subject: emailSubject,
+      resolved_from: applicationCandidates[0]?.resolvedFrom || (emails.length ? 'email near application instructions' : phones.length ? 'phone near application instructions' : null),
     },
     hashtags: buildHashtags(title, skillsForTags, company, posting.location || ''),
   };

@@ -28,7 +28,7 @@ test('discovers direct apply links and excludes unrelated career-guide links', a
   }));
   const address = server.address();
   const detail = await fetchDetail(
-    { name: 'fixture' },
+    { name: 'fixture', respect_robots: false, resolve_application_links: false, min_request_delay_ms: 0 },
     { url: `http://127.0.0.1:${address.port}/job/123`, title: 'Software Developer' }
   );
 

@@ -1,0 +1,24 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { claimAndPublish } = require('../src/jobs/claim-publish');
+
+test('atomic publish claim lets only one concurrent runner send a deduped opportunity', async () => {
+  const claimedKeys = new Set();
+  let sends = 0;
+  const claim = async () => {
+    const key = 'same-dedupe-key';
+    if (claimedKeys.has(key)) return { claimed: false };
+    claimedKeys.add(key);
+    return { claimed: true, opportunityId: 'op-1' };
+  };
+  const run = () => claimAndPublish({
+    claim,
+    publish: async () => ({ messageId: ++sends }),
+  });
+
+  const results = await Promise.all([run(), run()]);
+
+  assert.equal(sends, 1);
+  assert.equal(results.filter((result) => result.claimed).length, 1);
+  assert.equal(results.filter((result) => result.duplicate).length, 1);
+});

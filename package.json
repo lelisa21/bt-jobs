@@ -15,7 +15,8 @@
     "run-automation": "node scripts/run-automation.js",
     "refresh-catalog": "node scripts/refresh-catalog.js",
     "build:site": "node scripts/build-site.js",
-    "migrate": "node scripts/migrate.js"
+    "migrate": "node scripts/migrate.js",
+    "migrate-opportunities": "node scripts/migrate-opportunities.js"
   },
   "dependencies": {
     "@google/genai": "^1.0.0",

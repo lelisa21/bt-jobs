@@ -43,7 +43,6 @@ test('puts the source application URL button on the How to Apply message, not th
   assert.match(buttonMessages[0].text, /How to Apply/);
   assert.deepEqual(buttonMessages[0].buttons.inline_keyboard[0].map((button) => button.url), [
     'https://jobs.example/apply/123',
-    'https://jobs.example/job/123',
   ]);
 });
 
@@ -64,7 +63,7 @@ test('labels the final How to Apply continuation when instructions need several 
   assert.match(buttonMessages[0].text, /INSTRUCTIONS-END/);
 });
 
-test('does not present the details URL as a direct application link', () => {
+test('uses an explicitly labeled source fallback only when no application path exists', () => {
   const post = buildPost({
     title: 'Software Developer',
     apply: { url: 'https://jobs.example/job/123' },
@@ -73,6 +72,43 @@ test('does not present the details URL as a direct application link', () => {
   });
 
   assert.deepEqual(post.messages[0].buttons.inline_keyboard[0], [
-    { text: 'Job Details', url: 'https://jobs.example/job/123' },
+    { text: 'Apply on source', url: 'https://jobs.example/job/123' },
   ]);
+  assert.match(post.messages[0].text, /Apply on the source website using the source listing/);
+});
+
+test('uses the required job field and section order', () => {
+  const post = buildPost({
+    title: 'Software Developer',
+    company: 'Example Co',
+    location: 'Addis Ababa',
+    job_type: 'Full-time',
+    qualification: 'BSc Computer Science',
+    experience: '3 years',
+    vacancies: '2',
+    deadline: '30 December 2026',
+    overview: 'Build useful software.',
+    responsibilities: ['Design systems'],
+    requirements: ['JavaScript'],
+    apply: { instructions: 'Email your application.' },
+  }, { url: 'https://jobs.example/job/123' });
+  const text = post.messages.map((message) => message.text).join('\n');
+  const order = [
+    'Company:', 'Location:', 'Job Type:', 'Qualification:', 'Experience:', 'Vacancies:', 'Deadline:',
+    'Job Overview', 'Key Responsibilities', 'Requirements', 'How to Apply',
+  ].map((label) => text.indexOf(label));
+  assert.ok(order.every((index) => index >= 0));
+  assert.deepEqual(order, [...order].sort((a, b) => a - b));
+  assert.doesNotMatch(text, /Employment Type|About the Job/);
+});
+
+test('renders application email addresses as copyable code with the mailto subject', () => {
+  const post = buildPost({
+    title: 'Software Developer',
+    apply: { emails: ['apply@example.org'], email_subject: 'Application for vacancy 12' },
+  }, { url: 'https://jobs.example/job/123' });
+  const text = post.messages.map((message) => message.text).join('\n');
+  assert.match(text, /<code>apply@example\.org<\/code>/);
+  assert.match(text, /Email Subject: Application for vacancy 12/);
+  assert.equal(post.messages.some((message) => message.buttons), false);
 });
