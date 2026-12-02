@@ -2,7 +2,8 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
 const cheerio = require('cheerio');
-const { getResponse, robotsAllowed, resolveApplicationCandidates, candidatesFrom, listApi, listSitemap } = require('../src/sources/scraper');
+const { getResponse, robotsAllowed, resolveApplicationCandidates, candidatesFrom, listApi, listSitemap, fetchDetail } = require('../src/sources/scraper');
+const { extractGeneral } = require('../src/extractors');
 
 test('API adapter maps configured nested paths into listing records', () => {
   const source = {
@@ -22,6 +23,29 @@ test('sitemap adapter extracts matching locations and last-modified dates', () =
   assert.equal(records.length, 1);
   assert.equal(records[0].url, 'https://jobs.example/jobs/1');
   assert.equal(records[0].publishedAt, '2026-11-20');
+});
+
+test('structured Event data leads category extraction ahead of generic page text', async (t) => {
+  const server = http.createServer((_request, response) => {
+    response.writeHead(200, { 'content-type': 'text/html' });
+    response.end(`<html><head><script type="application/ld+json">${JSON.stringify({
+      '@context': 'https://schema.org', '@type': 'Event', name: 'Technology Workshop',
+      description: 'Hands-on developer workshop.', startDate: '2027-04-20T10:00:00+03:00',
+      endDate: '2027-04-20T16:00:00+03:00', eventAttendanceMode: 'https://schema.org/OnlineEventAttendanceMode',
+      organizer: { '@type': 'Organization', name: 'Example Community' },
+      location: { '@type': 'VirtualLocation', url: 'https://example.org/attend' },
+      offers: { url: 'https://example.org/register' },
+    })}</script></head><body><h1>Unstructured fallback title</h1><main>Generic page copy.</main></body></html>`);
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  const url = `http://127.0.0.1:${server.address().port}/event-${Date.now()}`;
+  const detail = await fetchDetail({ name: 'fixture', type: 'html', respect_robots: false, resolve_application_links: false, min_request_delay_ms: 0 }, { url, title: 'Listing title' });
+  const opportunity = extractGeneral(detail, 'event');
+  assert.equal(opportunity.title, 'Technology Workshop');
+  assert.equal(opportunity.organisation, 'Example Community');
+  assert.equal(opportunity.location, 'Online');
+  assert.equal(opportunity.apply.url, 'https://example.org/register');
 });
 
 test('robots rules honor longest matching allow or disallow rule', () => {

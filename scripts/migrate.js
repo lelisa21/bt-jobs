@@ -66,7 +66,11 @@ async function verifySchema(client) {
       to_regprocedure('public.release_automation_lock(text)') is not null as release_lock,
       to_regprocedure('public.acquire_named_automation_lock(text,text,integer)') is not null as acquire_named_lock,
       to_regprocedure('public.release_named_automation_lock(text,text)') is not null as release_named_lock,
-      exists (select 1 from information_schema.columns where table_schema='public' and table_name='sources' and column_name='next_run_at') as source_next_run
+      exists (select 1 from information_schema.columns where table_schema='public' and table_name='sources' and column_name='next_run_at') as source_next_run,
+      to_regprocedure('public.claim_due_publish_queue()') is not null as claim_publish_queue,
+      exists (select 1 from information_schema.columns where table_schema='public' and table_name='publish_logs' and column_name='channel_id') as publish_log_channel,
+      exists (select 1 from information_schema.columns where table_schema='public' and table_name='publish_logs' and column_name='telegram_message_ids') as publish_log_message_ids,
+      exists (select 1 from information_schema.columns where table_schema='public' and table_name='publish_logs' and column_name='dm_message_ids') as publish_log_dm_message_ids
   `);
   const missing = Object.entries(rows[0] || {})
     .filter(([, exists]) => !exists)

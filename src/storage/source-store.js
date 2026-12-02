@@ -2,7 +2,7 @@ const fs = require('fs');
 const { getSupabaseClient, requireNoError } = require('../integrations/supabase');
 const { evaluateSourceHealth } = require('./source-health');
 
-const CONFIG_FIELDS = ['linkSelector', 'linkPattern', 'contentSelector', 'fieldSelectors', 'headers', 'allowExternal', 'resolve_application_links', 'freshness_hours', 'itemsPath', 'urlPath', 'titlePath', 'textPath', 'publishedAtPath', 'applyUrlPath', 'maxItemsPerRun', 'min_request_delay_ms'];
+const CONFIG_FIELDS = ['linkSelector', 'linkPattern', 'contentSelector', 'fieldSelectors', 'headers', 'allowExternal', 'resolve_application_links', 'freshness_hours', 'classification_threshold', 'itemsPath', 'urlPath', 'titlePath', 'textPath', 'publishedAtPath', 'applyUrlPath', 'maxItemsPerRun', 'min_request_delay_ms'];
 const COLUMNS = 'id,name,type,url,enabled,categories,channel_id,interval_minutes,max_items_per_run,freshness_hours,config,respect_robots,last_run_at,last_success_at,next_run_at,consecutive_failures,last_error,status';
 
 function toSource(row) {

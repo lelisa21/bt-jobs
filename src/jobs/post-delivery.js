@@ -1,4 +1,5 @@
 const crypto = require('crypto');
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function normalizeMessages(messages, text, buttons) {
   if (Array.isArray(messages) && messages.length) {
@@ -15,11 +16,12 @@ function responseFromIds(ids) {
   return ids.map((message_id) => ({ message_id }));
 }
 
-async function sendSequence({ messages, sentCount, messageIds, chatId, sendPost, onProgress }) {
+async function sendSequence({ messages, sentCount, messageIds, chatId, channelChatId, sendPost, onProgress, minIntervalMs = 0 }) {
   const ids = [...(messageIds || [])];
   const start = Math.max(0, Math.min(Number(sentCount) || 0, messages.length));
   for (let index = start; index < messages.length; index++) {
-    const response = await sendPost({ ...messages[index], ...(chatId ? { chatId } : {}) });
+    if (index > start && minIntervalMs) await sleep(minIntervalMs);
+    const response = await sendPost({ ...messages[index], ...(chatId ? { chatId } : channelChatId ? { chatId: channelChatId } : {}) });
     ids[index] = response && response.message_id || null;
     await onProgress(index + 1, ids);
   }
@@ -37,6 +39,7 @@ async function deliverPostClaimed({
   text,
   buttons,
   dmChatId,
+  channelChatId,
   renewDelivery,
 }) {
   const existing = await store.get(sourceKey);
@@ -44,6 +47,17 @@ async function deliverPostClaimed({
     throw new Error('This Telegram send has an ambiguous outcome and needs review before retrying');
   }
   const previous = existing && existing.metadata || {};
+  if (existing && ['posted', 'channel-posted-dm-pending'].includes(existing.status)) {
+    const channelMessages = responseFromIds(previous.channelMessageIds || [previous.channelMessageId].filter(Boolean));
+    return {
+      alreadyDelivered: true,
+      channelMessage: channelMessages[0] || null,
+      channelMessages,
+      dmMessage: null,
+      dmMessages: responseFromIds(previous.dmMessageIds || []),
+      dmError: existing.status === 'channel-posted-dm-pending' ? new Error('Private delivery remains pending') : null,
+    };
+  }
   const resumingChannel = existing && existing.status === 'channel-posting' &&
     Array.isArray(previous.deliveryMessages) && previous.deliveryMessages.length;
   const channelMessages = normalizeMessages(
@@ -88,6 +102,8 @@ async function deliverPostClaimed({
       sentCount: channelSentCount,
       messageIds: channelMessageIds,
       sendPost,
+      channelChatId,
+      minIntervalMs: channelChatId ? 3000 : 0,
       onProgress: async (sent, ids) => {
         channelSentCount = sent;
         channelMessageIds = ids;
@@ -174,6 +190,7 @@ async function deliverPostClaimed({
       messageIds: dmMessageIds,
       chatId: dmChatId,
       sendPost,
+      minIntervalMs: 3000,
       onProgress: async (sent, ids) => {
         await store.mark(sourceKey, {
           ...dmState,
@@ -260,7 +277,7 @@ async function retryPendingChannelPosts({ store, sendPost, dmChatId }) {
   return { delivered, failures };
 }
 
-async function retryPendingDirectMessages({ store, sendPost, dmChatId }) {
+async function retryPendingDirectMessages({ store, sendPost, dmChatId, limit = Infinity }) {
   if (!dmChatId || !/^\d+$/.test(String(dmChatId))) {
     throw new Error('A numeric TELEGRAM_DM_CHAT_ID is required to retry private deliveries');
   }
@@ -268,7 +285,7 @@ async function retryPendingDirectMessages({ store, sendPost, dmChatId }) {
   const delivered = [];
   const failures = [];
 
-  for (const { key, entry } of await store.pendingDirectMessages()) {
+  for (const { key, entry } of (await store.pendingDirectMessages()).slice(0, Math.max(1, Number(limit) || 1))) {
     try {
       const messages = normalizeMessages(entry.dmMessages, entry.dmText, entry.dmButtons);
       const messageIds = entry.dmMessageIds || [];
@@ -286,6 +303,7 @@ async function retryPendingDirectMessages({ store, sendPost, dmChatId }) {
         messageIds,
         chatId: dmChatId,
         sendPost,
+        minIntervalMs: 3000,
         onProgress: async (sent, ids) => {
           await store.mark(key, {
             ...dmState,

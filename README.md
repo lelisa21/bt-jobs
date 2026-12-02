@@ -26,9 +26,13 @@ Telegram is optional. To enable publishing, configure `TELEGRAM_BOT_TOKEN`, `TEL
 
 ## Source configuration
 
-`sources.json` is used only to seed missing database rows on first boot. Subsequent source schedules and health data live in Supabase. Source types are `html`, `rss`, `telegram`, `api`, and `sitemap`. Common options include `interval_minutes`, `max_items_per_run`, `freshness_hours`, `linkSelector`, `linkPattern`, and `contentSelector`. API JSON path mappings and request headers belong in each source's `config` object.
+`sources.json` is used only to seed missing database rows on first boot. Subsequent source schedules and health data live in Supabase. Source types are `html`, `rss`, `telegram`, `api`, and `sitemap`. Common options include `interval_minutes`, `max_items_per_run`, `freshness_hours`, `classification_threshold`, `linkSelector`, `linkPattern`, and `contentSelector`. API JSON path mappings and request headers belong in each source's `config` object.
 
 Use the authenticated `POST /api/sources/:id/test` route to list a few items and preview deterministic extraction without writing records or sending Telegram messages.
+
+Classification defaults are in `src/classify/classifier.js`. Edit the Supabase `settings` row with key `classification_keywords` to override `positive`, `negative`, per-category term lists, term `weight`, and `threshold`. Channels with an enabled category receive matching queue items. With `POSTING_ENABLED=true`, the configured environment channel is seeded on boot if no matching channel row exists; other channel routes are managed in the `channels` table.
+
+Publishing runs from `publish_queue`, one due delivery per scheduler tick. The database claim enforces a global 20-message/minute cap and each channel's `max_posts_per_hour`; multipart sends are spaced at 3 seconds. Failures retry after 1 minute, 5 minutes, 30 minutes, then 2 hours, and the fifth failed attempt is marked failed. Ambiguous Telegram timeouts go to `needs_review` and are never resent automatically.
 
 ## Useful commands
 

@@ -638,6 +638,45 @@ function findJobPosting($, pageUrl) {
   };
 }
 
+function findStructuredOpportunity($, pageUrl) {
+  const records = [];
+  $('script[type="application/ld+json"]').each((_, element) => {
+    let data;
+    try { data = JSON.parse($(element).contents().text()); } catch { return; }
+    const collect = (value) => {
+      if (Array.isArray(value)) value.forEach(collect);
+      else if (value && typeof value === 'object') {
+        records.push(value);
+        if (value['@graph']) collect(value['@graph']);
+      }
+    };
+    collect(data);
+  });
+  const structured = records.find((record) => {
+    const type = Array.isArray(record['@type']) ? record['@type'].join(' ') : String(record['@type'] || '');
+    return /\b(?:Event|Course|EducationalOccupationalProgram)\b/i.test(type);
+  });
+  if (!structured) return null;
+  const offers = Array.isArray(structured.offers) ? structured.offers[0] : structured.offers;
+  const location = schemaLocation(structured.location);
+  const isOnline = /online|virtual/i.test(schemaText(structured.eventAttendanceMode) || '');
+  const startDate = schemaText(structured.startDate);
+  const endDate = schemaText(structured.endDate);
+  const applicationUrl = schemaText(structured.applicationUrl) || schemaText(structured.registrationUrl) || schemaText(offers && offers.url);
+  return {
+    type: schemaText(structured['@type']),
+    title: schemaText(structured.name),
+    organisation: schemaText(structured.organizer) || schemaText(structured.provider) || schemaText(structured.sponsor),
+    location: isOnline ? 'Online' : location,
+    format: isOnline ? 'Online' : null,
+    start_date: startDate,
+    end_date: endDate,
+    overview: schemaText(structured.description),
+    funding: schemaText(offers && (offers.price || offers.description)),
+    applicationUrl,
+  };
+}
+
 async function fetchDetail(source, item) {
   // Telegram posts (and feeds without a reachable page) already carry their text.
   if (source.type === 'telegram') {
@@ -682,6 +721,7 @@ async function fetchDetail(source, item) {
   }
   const $ = cheerio.load(html);
   const jobPosting = findJobPosting($, item.url);
+  const structuredData = findStructuredOpportunity($, item.url);
   const fullText = clean($('body').text());
   const publishedAt = jobPosting && jobPosting.publishedAt ||
     $('meta[property="article:published_time"], meta[name="datePublished"], meta[itemprop="datePosted"]').first().attr('content') ||
@@ -719,6 +759,10 @@ async function fetchDetail(source, item) {
     const application = absolute(jobPosting.applicationUrl, item.url);
     if (application) rawCandidates.unshift(`"Structured application URL" -> ${application}`);
   }
+  if (structuredData && structuredData.applicationUrl) {
+    const application = absolute(structuredData.applicationUrl, item.url);
+    if (application) rawCandidates.unshift(`"Structured registration URL" -> ${application}`);
+  }
   const candidates = source.resolve_application_links === false
     ? rawCandidates
     : await resolveApplicationCandidates(rawCandidates, item.url);
@@ -729,6 +773,7 @@ async function fetchDetail(source, item) {
     text: text.length > 150 ? text : clean(item.text || text),
     candidates,
     jobPosting,
+    structuredData,
     publishedAt: publishedAt || null,
   };
 }

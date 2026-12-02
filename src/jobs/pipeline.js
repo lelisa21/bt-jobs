@@ -4,36 +4,39 @@ const store = require('../storage/seen-store');
 const { listItems, fetchDetail, loadSources, sleep } = require('../sources/scraper');
 const { extractJob } = require('../integrations/gemini');
 const { extractJob: extractOpenRouterJob } = require('../integrations/openrouter');
-const { extractRuleBasedJob, enrichJobWithListingDetails } = require('./rule-based-extractor');
-const { buildPost } = require('../presentation/telegram-post');
-const { sendPost, checkChannelAdmin, checkDirectChat } = require('../integrations/telegram');
+const { enrichJobWithListingDetails } = require('./rule-based-extractor');
+const { buildOpportunityPost } = require('../presentation/telegram-post');
+const { checkChannelAdmin, checkDirectChat } = require('../integrations/telegram');
 const catalog = require('../storage/job-catalog-store');
-const publishLog = require('../storage/publish-log-store');
 const { createJobRecord } = require('./job-record');
-const { deliverPost, retryPendingChannelPosts, retryPendingDirectMessages } = require('./post-delivery');
 const { extractPublicationValue, localDateKey, parsePublicationDate } = require('../sources/publication-date');
 const { canonicalizeUrl, createJobDedupeKey, contentHash, isFresh } = require('./dedupe');
 const opportunityStore = require('../storage/opportunity-store');
 const runStore = require('../storage/run-store');
-const { claimAndPublish } = require('./claim-publish');
 const sourceStore = require('../storage/source-store');
+const queueStore = require('../storage/publish-queue-store');
+const settingsStore = require('../storage/settings-store');
+const { classifyOpportunity } = require('../classify/classifier');
+const { getExtractor } = require('../extractors');
 
 const sha = (s) => crypto.createHash('sha1').update(s).digest('hex').slice(0, 16);
 const log = (...a) => console.log(new Date().toISOString(), ...a);
 
-async function saveOpportunityState({ url, title, status, reason = null, rejectCode = null, data = {}, apply = {}, firstSeenAt = null }) {
+async function saveOpportunityState({ url, title, status, reason = null, rejectCode = null, data = {}, apply = {}, firstSeenAt = null, category = 'job', relevanceScore = null, sourceId = null }) {
   if (cfg.dryRun) return null;
   const canonicalUrl = canonicalizeUrl(url) || url;
   const identityTitle = title || `untitled-${sha(canonicalUrl)}`;
   const dedupeKey = createJobDedupeKey({
     title: identityTitle,
-    company: data.company,
+    company: data.company || data.organisation || data.provider,
     location: data.location,
     applyUrl: apply.url,
     sourceUrl: canonicalUrl,
     now: firstSeenAt ? new Date(firstSeenAt) : new Date(),
   });
   return opportunityStore.recordState({
+    category,
+    sourceId,
     sourceUrl: url,
     canonicalUrl,
     dedupeKey,
@@ -44,37 +47,24 @@ async function saveOpportunityState({ url, title, status, reason = null, rejectC
     data,
     apply,
     firstSeenAt,
+    relevanceScore,
   });
 }
-
-// Cheap pre-filter so we don't spend Gemini quota on obviously unrelated listings.
-// Deliberately loose: Gemini makes the final relevance decision.
-const TECH = new RegExp(
-  [
-    'software', 'developer', 'programmer', 'full[- ]?stack', 'front[- ]?end', 'back[- ]?end', 'mobile app',
-    'android', '\\bios\\b', 'flutter', 'react', 'node\\.?js', 'python', 'java\\b', 'php', 'laravel', '\\.net',
-    'web ', 'devops', 'cloud', 'aws', 'azure', 'data (scien|analy|engineer)', 'machine learning', '\\bai\\b',
-    'artificial intelligence', 'database', '\\bdba\\b', 'sql', 'cyber', 'security (analyst|engineer|officer|specialist)',
-    'ethical hack', 'penetration', 'network', 'system(s)? (admin|engineer|analyst)', 'hardware',
-    '\\bqa\\b', 'quality assurance', 'tester', 'testing', '\\bux\\b', '\\bui\\b', 'product (designer|manager)',
-    'it support', 'help ?desk', 'business intelligence', '\\bbi\\b', 'it project', 'ict', 'information technology',
-    'technical support', 'sysadmin', 'engineer',
-  ].join('|'),
-  'i'
-);
 
 let running = false;
 let lastRun = null;
 let channelVerified = false;
+let classifierSettingsPromise = null;
 
 async function processItem(src, item, stats, preparedDetail = null, runId = null) {
   const canonicalUrl = canonicalizeUrl(item.url) || item.url;
   const uKey = 'u:' + sha(canonicalUrl);
   const detail = preparedDetail || await fetchDetail(src, item);
   if (!preparedDetail) stats.fetched++;
-  const reject = async (code, reason, title = detail.title) => {
+  let job;
+  const reject = async (code, reason, title = detail.title, category = 'job', relevanceScore = null) => {
     await store.mark(uKey, { status: 'rejected', title, sourceUrl: detail.url, rejectCode: code, reason });
-    const opportunityId = await saveOpportunityState({ url: detail.url, title, status: 'rejected', reason, rejectCode: code, data: job || { title }, firstSeenAt: detail.firstSeenAt });
+    const opportunityId = await saveOpportunityState({ url: detail.url, title, status: 'rejected', reason, rejectCode: code, data: job || { title, source: src.name }, firstSeenAt: detail.firstSeenAt, category, relevanceScore, sourceId: src.id });
     stats.rejected++;
     if (runId) await runStore.event(runId, {
       level: 'info',
@@ -85,19 +75,28 @@ async function processItem(src, item, stats, preparedDetail = null, runId = null
     });
   };
 
-  if (!TECH.test(`${detail.title}\n${detail.text}`)) {
-    const reason = 'No technology-role signal found in the title or listing text.';
+  if (!classifierSettingsPromise) classifierSettingsPromise = cfg.supabaseConfigured ? settingsStore.get('classification_keywords', {}) : Promise.resolve({});
+  const keywordSettings = await classifierSettingsPromise;
+  const classification = classifyOpportunity(detail.title, detail.text, keywordSettings, src.classification_threshold);
+  if (!classification.accepted) {
+    const reason = classification.reasons.length
+      ? `Below the relevance threshold (${classification.relevance_score}): ${classification.reasons.join(', ')}`
+      : 'No technology opportunity keywords matched the configured classifier.';
     await store.mark(uKey, { status: 'skip-prefilter', title: detail.title, sourceUrl: detail.url, rejectCode: 'NOT_TECH', reason });
-    const opportunityId = await saveOpportunityState({ url: detail.url, title: detail.title, status: 'rejected', reason, rejectCode: 'NOT_TECH', data: { title: detail.title, source: src.name }, firstSeenAt: detail.firstSeenAt });
+    const opportunityId = await saveOpportunityState({ url: detail.url, title: detail.title, status: 'rejected', reason, rejectCode: 'NOT_TECH', data: { title: detail.title, source: src.name, classification }, firstSeenAt: detail.firstSeenAt, sourceId: src.id, relevanceScore: classification.relevance_score });
     stats.rejected++;
     if (runId) await runStore.event(runId, { level: 'info', code: 'NOT_TECH', message: `${detail.title || 'Listing'} rejected by technology prefilter`, opportunityId, data: { source: src.name, canonicalUrl } });
     return;
   }
+  if (Array.isArray(src.categories) && src.categories.length && !src.categories.includes(classification.category)) {
+    return reject('CATEGORY_NOT_ENABLED', `Classified as ${classification.category}, which is not enabled for this source.`, detail.title, classification.category, classification.relevance_score);
+  }
 
   stats.candidatesChecked++;
-  let job;
   let extractionMethod = 'rules';
-  const withinAiCap = stats.aiCandidates < cfg.maxAiJobsPerRun;
+  const extractor = getExtractor(classification.category);
+  if (!extractor) return reject('UNSUPPORTED_CATEGORY', `No extractor is configured for ${classification.category}.`, detail.title, classification.category, classification.relevance_score);
+  const withinAiCap = classification.category === 'job' && stats.aiCandidates < cfg.maxAiJobsPerRun;
   const useGemini = withinAiCap && cfg.geminiEnabled && Boolean(cfg.geminiKey) && !stats.geminiUnavailable;
   const useOpenRouter = withinAiCap && cfg.openRouterEnabled && Boolean(cfg.openRouterApiKey) && !stats.openRouterUnavailable;
   if (useGemini) {
@@ -127,8 +126,10 @@ async function processItem(src, item, stats, preparedDetail = null, runId = null
   }
   if (!job) {
     stats.ruleCandidates++;
-    job = extractRuleBasedJob(detail);
+    job = extractor.extract(detail);
   }
+
+  if (job) job.category = classification.category;
 
   if (!job) {
     await store.mark(uKey, { status: 'rule-rejected', title: detail.title, sourceUrl: detail.url, rejectCode: 'EXTRACTION_FAILED', reason: 'The deterministic extractor could not validate this listing.' });
@@ -139,34 +140,42 @@ async function processItem(src, item, stats, preparedDetail = null, runId = null
     return;
   }
 
-  if (!job.is_relevant || !job.title) {
+  if (classification.category === 'job' && (!job.is_relevant || !job.title)) {
     await reject(!job.title ? 'MISSING_TITLE' : 'NOT_TECH', job.reason || (!job.title ? 'Required title was not extracted.' : 'Listing was classified as non-technology.'));
     log(`rejected: ${detail.title} (${job.reason || 'not tech'})`);
     return;
   }
 
+  const validation = extractor.validate(job);
+  if (!validation.ok) {
+    const code = validation.errors[0] || 'MISSING_REQUIRED_FIELD';
+    await reject(code, `Required ${classification.category} fields are missing: ${validation.errors.join(', ')}.`, job.title || detail.title, classification.category, classification.relevance_score);
+    return;
+  }
+
   const today = localDateKey(new Date(), cfg.jobTimeZone);
-  if (job.deadline_iso && job.deadline_iso < today) {
-    await store.mark(uKey, { status: 'expired', title: job.title, sourceUrl: detail.url, rejectCode: 'EXPIRED', reason: `Application deadline ${job.deadline_iso} has passed.` });
-    const opportunityId = await saveOpportunityState({ url: detail.url, title: job.title, status: 'expired', reason: `Application deadline ${job.deadline_iso} has passed.`, rejectCode: 'EXPIRED', data: job, apply: job.apply, firstSeenAt: detail.firstSeenAt });
+  const expiryDate = job.deadline_iso || job.end_date_iso;
+  if (expiryDate && expiryDate < today) {
+    await store.mark(uKey, { status: 'expired', title: job.title, sourceUrl: detail.url, rejectCode: 'EXPIRED', reason: `Opportunity deadline or end date ${expiryDate} has passed.` });
+    const opportunityId = await saveOpportunityState({ url: detail.url, title: job.title, status: 'expired', reason: `Opportunity deadline or end date ${expiryDate} has passed.`, rejectCode: 'EXPIRED', data: job, apply: job.apply, firstSeenAt: detail.firstSeenAt, category: classification.category, sourceId: src.id, relevanceScore: classification.relevance_score });
     stats.rejected++;
     if (runId) await runStore.event(runId, { level: 'info', code: 'EXPIRED', message: `${job.title} rejected because its deadline has passed`, opportunityId, data: { deadline: job.deadline_iso, canonicalUrl } });
     return;
   }
 
   const published = parsePublicationDate(detail.publishedAt || extractPublicationValue(detail.text), cfg.jobTimeZone);
-  const dedupeKey = createJobDedupeKey({
+  const dedupeKey = `${classification.category}:${createJobDedupeKey({
     title: job.title,
-    company: job.company,
+    company: job.company || job.organisation || job.provider,
     location: job.location,
     applyUrl: job.apply && job.apply.url,
     sourceUrl: canonicalUrl,
     publishedAt: published && new Date(published.timestamp).toISOString(),
     now: new Date(detail.firstSeenAt || Date.now()),
-  });
+  })}`;
   const cKey = 'c:' + dedupeKey;
-  const post = buildPost(job, detail, cfg.channelHandle);
-  const similar = (!cfg.dryRun || cfg.supabaseConfigured)
+  const post = buildOpportunityPost(classification.category, job, { ...detail, source: src.name }, cfg.channelHandle);
+  const similar = classification.category === 'job' && (!cfg.dryRun || cfg.supabaseConfigured)
     ? await opportunityStore.findSimilarJob({ ...job, sourceUrl: detail.url })
     : null;
   if (similar) {
@@ -176,43 +185,44 @@ async function processItem(src, item, stats, preparedDetail = null, runId = null
     if (runId) await runStore.event(runId, { level: 'info', code: 'DUPLICATE_SIMILAR', message: `Similar opportunity skipped: ${job.title}`, opportunityId: duplicateOpportunityId, data: { duplicateOf: similar && similar.id, canonicalUrl, dedupeKey } });
     return;
   }
-  let delivery = null;
   let opportunityId = null;
+  let queueResult = null;
   const claimData = {
     sourceUrl: detail.url,
     canonicalUrl,
     dedupeKey,
     contentHash: contentHash(`${job.title}\n${job.overview || ''}\n${(job.requirements || []).join('\n')}`),
-    data: job,
+    data: { ...job, source: src.name },
     apply: job.apply,
     publishedAtSource: published && new Date(published.timestamp).toISOString(),
-    deadline: job.deadline_iso,
+    deadline: expiryDate,
     firstSeenAt: detail.firstSeenAt,
     extractionMethod,
+    sourceId: src.id,
+    category: classification.category,
+    relevanceScore: classification.relevance_score,
   };
   if (!cfg.dryRun && cfg.postingEnabled) {
     let outcome;
     try {
-      outcome = await claimAndPublish({
-        claim: () => opportunityStore.claimForPublish(claimData),
-        prepare: async () => {
+      outcome = await opportunityStore.claimForPublish(claimData);
+      if (outcome.claimed) {
+        opportunityId = outcome.opportunityId;
+        if (classification.category === 'job') {
           const result = await catalog.upsert(createJobRecord(job, detail));
           if (result.created) stats.catalogued++;
-        },
-        publish: () => deliverPost({
-          store,
-          sendPost,
-          sourceKey: uKey,
-          canonicalKey: cKey,
-          title: job.title,
-          sourceUrl: detail.url,
-          messages: post.messages,
-          dmChatId: cfg.telegramDmEnabled ? cfg.telegramDmChatId : null,
-        }),
-        complete: (id) => opportunityStore.updateStatus(id, 'published'),
-      });
+        }
+        queueResult = await queueStore.enqueueOpportunity(opportunityId, classification.category, src.channel_id);
+        if (queueResult.enqueued) {
+          await opportunityStore.updateStatus(opportunityId, 'queued');
+          stats.queued = (stats.queued || 0) + queueResult.enqueued;
+        } else {
+          await opportunityStore.updateStatus(opportunityId, 'discovered', { reject_reason: queueResult.reason });
+          stats.warnings.push(`${job.title}: ${queueResult.reason}`);
+        }
+      }
     } catch (error) {
-      if (error.ambiguous && error.opportunityId) await opportunityStore.updateStatus(error.opportunityId, 'needs_review', { reject_code: 'AMBIGUOUS_TELEGRAM_SEND', reject_reason: error.message });
+      if (opportunityId) await opportunityStore.updateStatus(opportunityId, 'discovered', { reject_reason: error.message });
       throw error;
     }
     if (!outcome.claimed) {
@@ -222,12 +232,12 @@ async function processItem(src, item, stats, preparedDetail = null, runId = null
       if (runId) await runStore.event(runId, { level: 'info', code: 'DUPLICATE', message: `Duplicate opportunity skipped: ${job.title}`, opportunityId: duplicateOpportunityId, data: { canonicalUrl, dedupeKey } });
       return;
     }
-    opportunityId = outcome.opportunityId;
-    delivery = outcome.result;
   } else if (!cfg.dryRun) {
-    opportunityId = await saveOpportunityState({ url: detail.url, title: job.title, status: 'discovered', data: job, apply: job.apply, firstSeenAt: detail.firstSeenAt });
-    const result = await catalog.upsert(createJobRecord(job, detail));
-    if (result.created) stats.catalogued++;
+    opportunityId = await saveOpportunityState({ url: detail.url, title: job.title, status: 'discovered', data: { ...job, source: src.name }, apply: job.apply, firstSeenAt: detail.firstSeenAt, category: classification.category, relevanceScore: classification.relevance_score, sourceId: src.id });
+    if (classification.category === 'job') {
+      const result = await catalog.upsert(createJobRecord(job, detail));
+      if (result.created) stats.catalogued++;
+    }
   }
 
   if (cfg.dryRun) {
@@ -235,38 +245,13 @@ async function processItem(src, item, stats, preparedDetail = null, runId = null
       console.log(`\n----- DRY RUN POST ${index + 1}/${post.messages.length} -----\n${message.text}\n${message.buttons ? JSON.stringify(message.buttons) : '(no button)'}\n------------------------\n`);
     });
   } else if (cfg.postingEnabled) {
-    stats.posted++;
-    if (cfg.telegramDmEnabled && !delivery.dmError) stats.dmPosted++;
-    if (delivery.dmError) {
-      const message = `Channel post succeeded but private delivery is pending for ${job.title}: ${delivery.dmError.message}`;
-      stats.errors.push(message);
-      log(message);
-    }
-    await publishLog.append({
-      trigger: stats.trigger,
-      status: delivery.dmError ? 'channel-posted-dm-pending' : 'posted',
-      title: job.title,
-      company: job.company,
-      sourceUrl: detail.url,
-      messageId: delivery.channelMessage && delivery.channelMessage.message_id,
-      channelMessageId: delivery.channelMessage && delivery.channelMessage.message_id,
-      dmMessageId: delivery.dmMessage && delivery.dmMessage.message_id,
-      dmStatus: cfg.telegramDmEnabled ? (delivery.dmError ? 'pending' : 'sent') : 'not-configured',
-    });
+    if (queueResult && queueResult.enqueued) log(`queued ${queueResult.enqueued} channel delivery(ies): ${job.title} [${src.name}]`);
   } else {
-    log(`catalogued without Telegram: ${job.title} [${src.name}]`);
+    log(`${classification.category === 'job' ? 'catalogued' : 'recorded'} without Telegram: ${job.title} [${src.name}]`);
     await store.mark(uKey, { status: 'catalogued', title: job.title });
     await store.mark(cKey, { status: 'catalogued', title: job.title });
   }
-  if (runId) await runStore.event(runId, { level: 'info', code: 'OPPORTUNITY_PROCESSED', message: `${cfg.postingEnabled ? 'Published' : 'Catalogued'}: ${job.title}`, opportunityId, data: { canonicalUrl, dedupeKey } });
-  if (cfg.postingEnabled && !cfg.dryRun) {
-    const channelMessageId = delivery && delivery.channelMessage && delivery.channelMessage.message_id;
-    const outcome = delivery && delivery.dmError
-      ? 'posted to channel; private delivery pending'
-      : cfg.telegramDmEnabled ? 'posted to channel and private chat' : 'posted';
-    log(`${outcome}: ${job.title} [${src.name}]${channelMessageId ? ` https://t.me/${cfg.channelHandle.replace(/^@/, '')}/${channelMessageId}` : ''}`);
-    await sleep(3000); // stay well under Telegram's channel rate limit
-  }
+  if (runId) await runStore.event(runId, { level: 'info', code: cfg.postingEnabled ? 'OPPORTUNITY_QUEUED' : 'OPPORTUNITY_PROCESSED', message: `${cfg.postingEnabled ? 'Queued' : 'Recorded'}: ${job.title}`, opportunityId, data: { canonicalUrl, dedupeKey, category: classification.category, relevance_score: classification.relevance_score } });
 }
 
 async function collectTodayCandidates(sources, stats, runId = null) {
@@ -360,14 +345,6 @@ async function collectTodayCandidates(sources, stats, runId = null) {
         }
         detail.publishedAt = publishedAt;
         detail.firstSeenAt = firstSeenAt;
-        if (!TECH.test(`${detail.title}\n${detail.text}`)) {
-          const reason = 'No technology-role signal found in the title or listing text.';
-          await store.mark(uKey, { status: 'skip-prefilter', title: detail.title, sourceUrl: detail.url, publishedAt: published && published.day, rejectCode: 'NOT_TECH', reason });
-          const opportunityId = await saveOpportunityState({ url: detail.url, title: detail.title, status: 'rejected', reason, rejectCode: 'NOT_TECH', data: { title: detail.title, source: src.name }, firstSeenAt });
-          stats.rejected++;
-          if (runId) await runStore.event(runId, { level: 'info', code: 'NOT_TECH', message: `${detail.title || 'Listing'} rejected by technology prefilter`, opportunityId, data: { source: src.name, canonicalUrl } });
-          continue;
-        }
         candidates.push({ src, item: { ...item, canonicalUrl }, detail, published: published || { timestamp: Date.now(), day: today } });
       } catch (err) {
         stats.errors.push(`${src.name}: ${item.url}: ${err.message}`);
@@ -383,6 +360,7 @@ async function collectTodayCandidates(sources, stats, runId = null) {
 async function runOnce(trigger = 'schedule', selectedSource = null) {
   if (running) return { skipped: true, reason: 'a run is already in progress' };
   running = true;
+  classifierSettingsPromise = null;
   const stats = {
     trigger,
     started: new Date().toISOString(),
@@ -396,6 +374,7 @@ async function runOnce(trigger = 'schedule', selectedSource = null) {
     openRouterUnavailable: false,
     catalogued: 0,
     posted: 0,
+    queued: 0,
     dmPosted: 0,
     rejected: 0,
     duplicates: 0,
@@ -441,62 +420,9 @@ async function runOnce(trigger = 'schedule', selectedSource = null) {
       log(`channel verified: ${channel.chat.title || cfg.channelId} (bot @${channel.bot.username || channel.bot.id})`);
     }
 
-    const pendingChannels = cfg.postingEnabled ? await store.pendingChannelPosts() : [];
-    const pendingDms = cfg.dryRun ? [] : await store.pendingDirectMessages();
-    if ((cfg.postingEnabled && cfg.telegramDmEnabled) || pendingDms.length) {
+    if (cfg.postingEnabled && cfg.telegramDmEnabled) {
       const dmChat = await checkDirectChat();
       log(`private Telegram chat verified (${dmChat.type})`);
-    }
-
-    if (pendingChannels.length) {
-      const result = await retryPendingChannelPosts({
-        store,
-        sendPost,
-        dmChatId: cfg.telegramDmEnabled ? cfg.telegramDmChatId : null,
-      });
-      stats.posted += result.delivered.length;
-      for (const { entry, delivery } of result.delivered) {
-        const pendingDedupeKey = String(entry.canonicalKey || '').replace(/^c:/, '');
-        if (pendingDedupeKey) await opportunityStore.updateStatusByDedupeKey(pendingDedupeKey, 'published');
-        await publishLog.append({
-          trigger,
-          status: delivery.dmError ? 'channel-posted-dm-pending' : 'posted',
-          title: entry.title,
-          sourceUrl: entry.sourceUrl,
-          messageId: delivery.channelMessage && delivery.channelMessage.message_id,
-          channelMessageId: delivery.channelMessage && delivery.channelMessage.message_id,
-          dmMessageId: delivery.dmMessage && delivery.dmMessage.message_id,
-          dmStatus: delivery.dmError ? 'pending' : cfg.telegramDmEnabled ? 'sent' : 'not-configured',
-        });
-        if (delivery.dmMessage) stats.dmPosted++;
-      }
-      for (const { entry, error } of result.failures) {
-        const message = `Delivery remains incomplete for ${entry.title}: ${error.message}`;
-        stats.errors.push(message);
-        log(message);
-      }
-    }
-
-    if (pendingDms.length) {
-      const result = await retryPendingDirectMessages({
-        store,
-        sendPost,
-        dmChatId: cfg.telegramDmChatId,
-      });
-      stats.dmPosted += result.delivered.length;
-      for (const { entry, message } of result.delivered) {
-        await publishLog.append({
-          trigger,
-          status: 'dm-delivered',
-          title: entry.title,
-          sourceUrl: entry.sourceUrl,
-          messageId: message && message.message_id,
-          channelMessageId: entry.channelMessageId,
-        });
-      }
-      for (const { entry, error } of result.failures) {
-        stats.errors.push(`Private delivery remains pending for ${entry.title}: ${error.message}`);
-      }
     }
 
     const candidates = await collectTodayCandidates(sources, stats, runId);

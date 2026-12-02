@@ -24,6 +24,8 @@ Source records are stored in Supabase after initial seeding. `sources.json` is n
 
 Supported adapters are `html`, `rss`, `telegram`, `api`, and `sitemap`. Each source can set `enabled`, `categories`, `interval_minutes`, `max_items_per_run`, `freshness_hours`, `respect_robots`, and adapter-specific config. API sources map nested JSON using `itemsPath`, `urlPath`, `titlePath`, `textPath`, `publishedAtPath`, and `applyUrlPath`. Sitemap sources can filter URL paths with `linkPattern`.
 
+The weighted classifier reads editable keywords from the Supabase `settings` row `classification_keywords`; source-specific `classification_threshold` can override its threshold. Extractor plugins validate completeness before routing. Jobs, internships, scholarships, hackathons, events, and open-source programs each use a category renderer.
+
 Use authenticated `POST /api/sources/:id/test` to fetch up to five listings and preview deterministic job extraction. This path does not create opportunities, update seen state, call AI, or send Telegram posts. Check a source preview before enabling it.
 
 ## Telegram publishing
@@ -33,6 +35,8 @@ Telegram is optional for collection. To publish, set `TELEGRAM_BOT_TOKEN`, `TELE
 Set `TELEGRAM_DM_ENABLED=true` and `TELEGRAM_DM_CHAT_ID` only if private copies are wanted. `TELEGRAM_DM_CHAT_ID` must be the numeric ID of a private chat with the bot.
 
 `GEMINI_API_KEY` and `OPENROUTER_API_KEY` are optional. When no AI provider is configured, deterministic extraction continues to run. `DRY_RUN=true` disables persistence and Telegram delivery for a local preview.
+
+Accepted opportunities are written to `publish_queue` for enabled channels whose `categories` include the classified category. The worker claims one due row per minute with a database lock. It enforces the global and per-channel limits, spaces multipart sends, records Telegram message IDs, retries ordinary failures at 1m/5m/30m/2h, and alerts when attempts are exhausted. A possibly accepted Telegram send is marked `needs_review` and is not retried.
 
 ## Operations
 

@@ -51,7 +51,7 @@ async function recordState(opportunity) {
     .limit(1);
   requireNoError(lookupError, 'rejected opportunity lookup');
   const row = {
-    category: 'job',
+    category: opportunity.category || 'job',
     source_id: opportunity.sourceId || null,
     source_url: opportunity.sourceUrl,
     canonical_url: opportunity.canonicalUrl,
@@ -82,7 +82,7 @@ async function recordState(opportunity) {
 
 async function claimForPublish(opportunity) {
   const row = {
-    category: 'job',
+    category: opportunity.category || 'job',
     source_id: opportunity.sourceId || null,
     source_url: opportunity.sourceUrl,
     canonical_url: opportunity.canonicalUrl,
@@ -102,7 +102,17 @@ async function claimForPublish(opportunity) {
   if (isUniqueViolation(error)) return { claimed: false, opportunityId: null };
   requireNoError(error, 'opportunity publish claim');
   const result = Array.isArray(data) ? data[0] : data;
-  return { claimed: Boolean(result && result.claimed), opportunityId: result && result.opportunity_id || null };
+  const claim = { claimed: Boolean(result && result.claimed), opportunityId: result && result.opportunity_id || null };
+  if (claim.claimed && opportunity.relevanceScore !== undefined && opportunity.relevanceScore !== null) {
+    const { error: scoreError } = await getSupabaseClient().from('opportunities')
+      .update({
+        relevance_score: opportunity.relevanceScore,
+        category: opportunity.category || 'job',
+        source_id: opportunity.sourceId || null,
+      }).eq('id', claim.opportunityId);
+    requireNoError(scoreError, 'opportunity relevance score update');
+  }
+  return claim;
 }
 
 async function updateStatus(id, status, extra = {}) {

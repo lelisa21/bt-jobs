@@ -8,6 +8,8 @@ const settingsStore = require('../storage/settings-store');
 const seenStore = require('../storage/seen-store');
 const { getSupabaseClient, requireNoError } = require('../integrations/supabase');
 const { alertOwner } = require('../integrations/owner-alert');
+const queueStore = require('../storage/publish-queue-store');
+const publishWorker = require('../jobs/publish-worker');
 
 let tickInFlight = null;
 let interval = null;
@@ -70,6 +72,14 @@ async function tick(trigger = 'tick') {
           await alertOwner(note);
         }
       }
+      if (cfg.postingEnabled) {
+        try {
+          outcomes.push({ worker: await publishWorker.processOne() });
+        } catch (error) {
+          process.stderr.write(`[publisher] worker failed: ${error.message}\n`);
+          await alertOwner(`Publish worker failed: ${error.message}`);
+        }
+      }
       await heartbeat();
       await alertIfNoRecentPosts();
       return { skipped: false, sourceCount: outcomes.length, sources: outcomes };
@@ -81,6 +91,7 @@ async function tick(trigger = 'tick') {
 }
 
 async function initialize() {
+  await queueStore.ensureConfiguredChannel(cfg);
   const result = await sourceStore.seedFromFile(cfg.sourcesFile);
   if (result.inserted) process.stdout.write(`Imported ${result.inserted} source(s) from ${path.basename(cfg.sourcesFile)}.\n`);
   return result;

@@ -6,14 +6,12 @@ const defaultPipeline = require('../jobs/pipeline');
 const defaultScheduler = require('../core/scheduler');
 const sourceStore = require('../storage/source-store');
 const { testSource } = require('../sources/test-source');
-const defaultSendPost = require('../integrations/telegram').sendPost;
 const publishLog = require('../storage/publish-log-store');
 const seenStore = require('../storage/seen-store');
 const catalog = require('../storage/job-catalog-store');
 const { createJobRecord } = require('../jobs/job-record');
-const { buildPost } = require('../presentation/telegram-post');
-const { deliverPost } = require('../jobs/post-delivery');
 const opportunityStore = require('../storage/opportunity-store');
+const queueStore = require('../storage/publish-queue-store');
 const { canonicalizeUrl, createJobDedupeKey } = require('../jobs/dedupe');
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -25,7 +23,6 @@ function createApp({
   settings = cfg,
   pipeline = defaultPipeline,
   scheduler = defaultScheduler,
-  sendTelegramPost = defaultSendPost,
 } = {}) {
   const app = express();
   app.set('trust proxy', 1);
@@ -229,7 +226,6 @@ ${settings.postingEnabled ? `<h2>Compose a job post</h2>
         return back(false, 'This job details URL has already been posted; duplicate post blocked.');
       }
 
-      const post = buildPost(job, detail, settings.channelHandle);
       const claim = await opportunityStore.claimForPublish({
         sourceUrl: detailsUrl,
         canonicalUrl,
@@ -241,31 +237,12 @@ ${settings.postingEnabled ? `<h2>Compose a job post</h2>
       });
       if (!claim.claimed) return back(false, 'This opportunity is already queued or published.');
       await catalog.upsert(record);
-      const delivery = await deliverPost({
-        store: seenStore,
-        sendPost: sendTelegramPost,
-        sourceKey,
-        canonicalKey,
-        title: job.title,
-        sourceUrl: detailsUrl,
-        messages: post.messages,
-        dmChatId: settings.telegramDmEnabled ? settings.telegramDmChatId : null,
-      });
-      await opportunityStore.updateStatus(claim.opportunityId, 'published');
-      await publishLog.append({
-        trigger: 'admin-manual',
-        status: delivery.dmError ? 'channel-posted-dm-pending' : 'posted',
-        title: job.title,
-        company: job.company,
-        sourceUrl: detailsUrl,
-        messageId: delivery.channelMessage && delivery.channelMessage.message_id,
-        channelMessageId: delivery.channelMessage && delivery.channelMessage.message_id,
-        dmMessageId: delivery.dmMessage && delivery.dmMessage.message_id,
-        dmStatus: settings.telegramDmEnabled ? (delivery.dmError ? 'pending' : 'sent') : 'not-configured',
-      });
-      return back(true, delivery.dmError
-        ? 'Posted to the channel; private delivery is pending retry.'
-        : 'Job post sent to the channel.');
+      const enqueued = await queueStore.enqueueOpportunity(claim.opportunityId, 'job');
+      if (!enqueued.enqueued) {
+        await opportunityStore.updateStatus(claim.opportunityId, 'discovered', { reject_reason: enqueued.reason });
+        return back(false, enqueued.reason);
+      }
+      return back(true, 'Job added to the publishing queue.');
     } catch (error) {
       return back(false, `Post failed: ${error.message}`);
     } finally {
