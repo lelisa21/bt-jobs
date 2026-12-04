@@ -4,6 +4,7 @@ import { BrowserRouter, Link, NavLink, Navigate, Route, Routes, useNavigate, use
 import { QueryClient, QueryClientProvider, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, ApiError, getSession, login, logout, type Session } from './api';
 import './style.css';
+import './brand.css';
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { retry: 1, staleTime: 20_000 } } });
 const SessionContext = createContext<{session:Session|null;setSession:(s:Session|null)=>void}>({session:null,setSession:()=>{}});

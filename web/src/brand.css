@@ -1,0 +1,6 @@
+.brand-mark {
+  flex: 0 0 34px;
+  font-size: 0;
+  background: #fff url('../../src/assets/bikattech.png') center / cover no-repeat;
+  border: 1px solid #e8edf3;
+}

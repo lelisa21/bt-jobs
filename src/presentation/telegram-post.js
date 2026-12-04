@@ -71,35 +71,26 @@ function createBlocks(job, item, handle, options = {}) {
     const items = (Array.isArray(values) ? values : [values]).filter((value) => value !== null && value !== undefined && String(value).trim());
     if (!items.length) return;
     addBlock(`<b>${esc(heading)}</b>`, { keepWithNext: true, applySection, sectionHeading: heading });
-    items.flatMap((value) => Array.isArray(value) ? value : String(value).split(/\r?\n+/))
+    const entries = items.flatMap((value) => Array.isArray(value) ? value : String(value).split(/\r?\n+/))
       .map((value) => String(value).replace(/^\s*[-*•]\s*/, '').trim())
       .filter(Boolean)
-      .forEach((value) => {
-        if (renderItem) renderItem(value);
-        else addText(value, {
-          prefix: list ? '- ' : '',
-          continuationPrefix: list ? '  ' : '',
-          applySection,
-          sectionHeading: heading,
-        });
-    });
+    if (renderItem) entries.forEach(renderItem);
+    else if (list) addText(entries.map((value) => `- ${value}`).join('\n'), { applySection, sectionHeading: heading });
+    else entries.forEach((value) => addText(value, { applySection, sectionHeading: heading }));
   };
 
-  const heading = job.company && !job.title.toLowerCase().includes(job.company.toLowerCase())
-    ? `${job.title} – ${job.company}`
-    : job.title;
-  splitPlainText(heading).forEach((part, index) => {
-    addBlock(`<b>${esc(part)}</b>`, { keepWithNext: index === 0 });
+  splitPlainText(job.title || 'Opportunity').forEach((part, index) => {
+    addBlock(`<b>${index === 0 ? '💼 ' : ''}${esc(part)}</b>`, { keepWithNext: index === 0 });
   });
 
   [
-    ['Company', job.company],
-    ['Location', job.location],
-    ['Job Type', job.job_type],
-    ['Qualification', job.qualification],
-    ['Experience', job.experience],
-    ['Vacancies', job.vacancies],
-    ['Deadline', job.deadline],
+    ['🏢 Company', job.company],
+    ['📍 Location', job.location],
+    ['💼 Job Type', job.job_type],
+    ['🎓 Qualification', job.qualification],
+    ['🧑‍💻 Experience', job.experience],
+    ['👥 Vacancies', job.vacancies],
+    ['📅 Deadline', job.deadline],
   ].forEach(([label, value]) => addField(label, value));
 
   if (job.overview) addSection('Job Overview', job.overview);
@@ -109,37 +100,32 @@ function createBlocks(job, item, handle, options = {}) {
   const directApplyUrl = isDirectApplicationUrl(apply.url, item.url, 'direct application')
     ? apply.url
     : null;
+  const sourceUrl = typeof item.url === 'string' && /^https?:\/\/\S+$/i.test(item.url) ? item.url : null;
+  const emails = Array.isArray(apply.emails)
+    ? [...new Set(apply.emails.map((email) => String(email).trim()).filter(Boolean))]
+    : [];
   const applyLines = [];
-  if (apply.method && apply.method !== 'platform_only') {
-    applyLines.push(`Application Method: ${apply.method.replace(/_/g, ' ')}`);
-  }
-  if (directApplyUrl) applyLines.push('Use the Apply Here button below to open the application form.');
-  if (apply.instructions) applyLines.push(apply.instructions);
-  if (!directApplyUrl && !apply.instructions && !(apply.emails || []).length && !(apply.phones || []).length && !job.application_location) {
-    applyLines.push(`Apply on ${item.source || 'the source website'} using the source listing.`);
-  }
-  if (job.application_location) applyLines.push(`Application Location: ${job.application_location}`);
-  const emailSet = new Set(Array.isArray(apply.emails) ? apply.emails : []);
-  if (Array.isArray(apply.emails) && apply.emails.length) {
-    applyLines.push('Application Email:');
-    applyLines.push(...apply.emails);
-    applyLines.push(`Email Subject: ${apply.email_subject || `Application for ${job.title}`}`);
+  if (emails.length) {
+    applyLines.push('Send your updated CV, cover letter, and educational credentials to:');
+    applyLines.push(...emails.map((email) => `📧 ${email}`));
+    applyLines.push(`Email Subject: Application for ${job.title || 'the position'}`);
+    if (apply.instructions) applyLines.push(apply.instructions);
+  } else {
+    applyLines.push('Apply 👉Here');
+    if (apply.instructions) applyLines.push(apply.instructions);
   }
   if (Array.isArray(apply.phones) && apply.phones.length) {
     applyLines.push(...apply.phones.map((phone) => `Phone: ${phone}`));
   }
-  // Optional source-specific fields follow the required BikatTech job template.
-  (Array.isArray(job.extra_sections) ? job.extra_sections : [])
-    .forEach((section) => addSection(section.heading, section.items, { list: true }));
-  addField('Work Arrangement', job.work_arrangement);
-  addField('Salary & Benefits', job.salary_benefits);
-  addField('Published', formatPublishedDate(job.posted_at));
 
   addSection('How to Apply', applyLines, {
     applySection: true,
     renderItem: (value) => {
-      if (emailSet.has(value)) addBlock(`<code>${esc(value)}</code>`, { applySection: true, sectionHeading: 'How to Apply' });
-      else addText(value, { applySection: true, sectionHeading: 'How to Apply' });
+      const email = emails.find((address) => value === `📧 ${address}`);
+      if (email) addBlock(`📧 <code>${esc(email)}</code>`, { applySection: true, sectionHeading: 'How to Apply' });
+      else if (value.startsWith('Email Subject: ')) {
+        addBlock(`<b>Email Subject:</b> ${esc(value.slice('Email Subject: '.length))}`, { applySection: true, sectionHeading: 'How to Apply' });
+      } else addText(value, { applySection: true, sectionHeading: 'How to Apply' });
     },
   });
 
@@ -147,12 +133,9 @@ function createBlocks(job, item, handle, options = {}) {
   const hashtags = ['#BikatTech', ...(Array.isArray(job.hashtags) ? job.hashtags.map(tag) : [])];
   addText([...new Set(hashtags)].join(' '));
 
-  const fallback = !directApplyUrl && !apply.instructions && !(apply.emails || []).length &&
-    !(apply.phones || []).length && !job.application_location;
   const keyboard = [];
-  if (directApplyUrl) keyboard.push({ text: 'Apply Here', url: directApplyUrl });
-  if (fallback) keyboard.push({ text: `Apply on ${item.source || 'source'}`, url: item.url });
-  if (options.showSourceButton && item.url && !fallback) keyboard.push({ text: 'Source', url: item.url });
+  if (sourceUrl) keyboard.push({ text: 'View Details', url: sourceUrl });
+  if (directApplyUrl || sourceUrl) keyboard.push({ text: 'Apply Here', url: directApplyUrl || sourceUrl });
   return { blocks, buttons: keyboard.length ? { inline_keyboard: [keyboard] } : null };
 }
 
