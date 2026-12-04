@@ -76,8 +76,8 @@ test('splits inline source headings into formatted job sections', () => {
   const text = rendered.messages[0].text;
 
   assert.match(text, /<b>Job Overview<\/b>\n\nBuild scalable software\./);
-  assert.match(text, /<b>Frontend Engineering<\/b>\n\n- React and TypeScript\./);
-  assert.match(text, /<b>Backend Engineering<\/b>\n\n- Laravel and Node\.js\./);
+  assert.match(text, /<b>Requirements<\/b>\n\n- Frontend Engineering: React and TypeScript\./);
+  assert.match(text, /- Backend Engineering: Laravel and Node\.js\./);
   assert.doesNotMatch(text, /Required Technical Skills/);
 });
 

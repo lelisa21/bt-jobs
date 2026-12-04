@@ -27,7 +27,7 @@ test('splits long source content without truncating it and keeps messages HTML-s
   assert.match(joined, /END-OF-RESPONSIBILITY/);
 });
 
-test('puts the source application URL button on the How to Apply message, not the details URL', () => {
+test('puts View Details and Apply Here buttons on the How to Apply message', () => {
   const post = buildPost({
     title: 'Software Developer',
     apply: {
@@ -41,8 +41,9 @@ test('puts the source application URL button on the How to Apply message, not th
 
   assert.equal(buttonMessages.length, 1);
   assert.match(buttonMessages[0].text, /How to Apply/);
-  assert.deepEqual(buttonMessages[0].buttons.inline_keyboard[0].map((button) => button.url), [
-    'https://jobs.example/apply/123',
+  assert.deepEqual(buttonMessages[0].buttons.inline_keyboard[0], [
+    { text: 'View Details', url: 'https://jobs.example/job/123' },
+    { text: 'Apply Here', url: 'https://jobs.example/apply/123' },
   ]);
 });
 
@@ -63,7 +64,7 @@ test('labels the final How to Apply continuation when instructions need several 
   assert.match(buttonMessages[0].text, /INSTRUCTIONS-END/);
 });
 
-test('uses an explicitly labeled source fallback only when no application path exists', () => {
+test('keeps both action buttons available when the source listing is the only application path', () => {
   const post = buildPost({
     title: 'Software Developer',
     apply: { url: 'https://jobs.example/job/123' },
@@ -72,9 +73,10 @@ test('uses an explicitly labeled source fallback only when no application path e
   });
 
   assert.deepEqual(post.messages[0].buttons.inline_keyboard[0], [
-    { text: 'Apply on source', url: 'https://jobs.example/job/123' },
+    { text: 'View Details', url: 'https://jobs.example/job/123' },
+    { text: 'Apply Here', url: 'https://jobs.example/job/123' },
   ]);
-  assert.match(post.messages[0].text, /Apply on the source website using the source listing/);
+  assert.match(post.messages[0].text, /Apply 👉Here/);
 });
 
 test('uses the required job field and section order', () => {
@@ -88,17 +90,24 @@ test('uses the required job field and section order', () => {
     vacancies: '2',
     deadline: '30 December 2026',
     overview: 'Build useful software.',
-    responsibilities: ['Design systems'],
-    requirements: ['JavaScript'],
+    responsibilities: ['Design systems', 'Review code'],
+    requirements: ['JavaScript', 'Experience building web applications'],
     apply: { instructions: 'Email your application.' },
   }, { url: 'https://jobs.example/job/123' });
   const text = post.messages.map((message) => message.text).join('\n');
+  assert.match(text, /^<b>💼 Software Developer<\/b>/);
+  assert.match(text, /<b>🏢 Company:<\/b> Example Co/);
+  assert.match(text, /<b>📍 Location:<\/b> Addis Ababa/);
+  assert.match(text, /<b>💼 Job Type:<\/b> Full-time/);
   const order = [
     'Company:', 'Location:', 'Job Type:', 'Qualification:', 'Experience:', 'Vacancies:', 'Deadline:',
     'Job Overview', 'Key Responsibilities', 'Requirements', 'How to Apply',
   ].map((label) => text.indexOf(label));
   assert.ok(order.every((index) => index >= 0));
   assert.deepEqual(order, [...order].sort((a, b) => a - b));
+  assert.match(text, /<b>Key Responsibilities<\/b>\n\n- Design systems\n- Review code/);
+  assert.match(text, /<b>Requirements<\/b>\n\n- JavaScript\n- Experience building web applications/);
+  assert.doesNotMatch(text, /Work Arrangement|Salary &amp; Benefits|<b>Published<\/b>/);
   assert.doesNotMatch(text, /Employment Type|About the Job/);
 });
 
@@ -109,6 +118,10 @@ test('renders application email addresses as copyable code with the mailto subje
   }, { url: 'https://jobs.example/job/123' });
   const text = post.messages.map((message) => message.text).join('\n');
   assert.match(text, /<code>apply@example\.org<\/code>/);
-  assert.match(text, /Email Subject: Application for vacancy 12/);
-  assert.equal(post.messages.some((message) => message.buttons), false);
+  assert.match(text, /<b>Email Subject:<\/b> Application for Software Developer/);
+  assert.deepEqual(post.messages[0].buttons.inline_keyboard[0], [
+    { text: 'View Details', url: 'https://jobs.example/job/123' },
+    { text: 'Apply Here', url: 'https://jobs.example/job/123' },
+  ]);
+  assert.match(text, /Send your updated CV, cover letter, and educational credentials to:/);
 });

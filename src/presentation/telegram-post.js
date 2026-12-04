@@ -8,20 +8,6 @@ const { normalizeOpportunity } = require('../jobs/opportunity-normalizer');
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const tag = (t) => '#' + String(t).replace(/[^A-Za-z0-9]/g, '');
 
-function formatPublishedDate(value) {
-  if (!value) return null;
-  const date = /^\d{4}-\d{2}-\d{2}$/.test(value)
-    ? new Date(`${value}T12:00:00.000Z`)
-    : new Date(value);
-  if (!Number.isFinite(date.getTime())) return value;
-  return new Intl.DateTimeFormat('en-US', {
-    month: 'long',
-    day: 'numeric',
-    year: 'numeric',
-    timeZone: 'UTC',
-  }).format(date);
-}
-
 function splitPlainText(value, maxLength = BLOCK_LIMIT) {
   const chunks = [];
   let chunk = '';
@@ -95,7 +81,14 @@ function createBlocks(job, item, handle, options = {}) {
 
   if (job.overview) addSection('Job Overview', job.overview);
   addSection('Key Responsibilities', job.responsibilities, { list: true });
-  addSection('Requirements', job.requirements, { list: true });
+  const additionalRequirements = (Array.isArray(job.extra_sections) ? job.extra_sections : [])
+    .flatMap((section) => (Array.isArray(section.items) ? section.items : [])
+      .map((item) => `${section.heading}: ${item}`));
+  const requirements = [
+    ...(Array.isArray(job.requirements) ? job.requirements : job.requirements ? [job.requirements] : []),
+    ...additionalRequirements,
+  ];
+  addSection('Requirements', requirements, { list: true });
   const apply = job.apply || {};
   const directApplyUrl = isDirectApplicationUrl(apply.url, item.url, 'direct application')
     ? apply.url

@@ -132,4 +132,11 @@ async function updateStatusByDedupeKey(dedupeKey, status, extra = {}) {
   requireNoError(error, 'opportunity status update by dedupe key');
 }
 
-module.exports = { existsCanonical, firstSeenCanonical, findSimilarJob, recordState, claimForPublish, updateStatus, updateStatusByDedupeKey };
+async function pruneRetained() {
+  const { data, error } = await getSupabaseClient().rpc('prune_job_data');
+  requireNoError(error, 'job data retention cleanup');
+  if (!Number.isInteger(data) || data < 0) throw new Error('Job data retention cleanup returned an invalid deletion count.');
+  return data;
+}
+
+module.exports = { existsCanonical, firstSeenCanonical, findSimilarJob, recordState, claimForPublish, updateStatus, updateStatusByDedupeKey, pruneRetained };

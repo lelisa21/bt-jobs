@@ -24,6 +24,10 @@ Source records are stored in Supabase after initial seeding. `sources.json` is n
 
 Supported adapters are `html`, `rss`, `telegram`, `api`, and `sitemap`. Each source can set `enabled`, `categories`, `interval_minutes`, `max_items_per_run`, `freshness_hours`, `respect_robots`, and adapter-specific config. API sources map nested JSON using `itemsPath`, `urlPath`, `titlePath`, `textPath`, `publishedAtPath`, and `applyUrlPath`. Sitemap sources can filter URL paths with `linkPattern`.
 
+EthioJobs is configured for public `/job/...` routes with a 30-minute interval and a per-run cap of 30; the classifier filters out non-technology listings. Update just this database source from the reviewed definition with `npm run sync:sources -- --name ethiojobs`. Afriwork stays disabled until its correct public listings URL or official feed/API is verified.
+
+For the enabled job boards, detail fetching follows explicit cross-site source links and cross-site canonical job URLs for up to three hops. It only accepts another job-listing URL when the title still matches, respects the destination site's robots policy, and uses the deepest verified listing as the public source link; the source that discovered it remains recorded internally. Each external hop is limited to one 12-second request attempt. Set `resolve_original_source` to `false` on a source to disable this behavior.
+
 The weighted classifier reads editable keywords from the Supabase `settings` row `classification_keywords`; source-specific `classification_threshold` can override its threshold. Extractor plugins validate completeness before routing. Jobs, internships, scholarships, hackathons, events, and open-source programs each use a category renderer.
 
 Use authenticated `POST /api/sources/:id/test` to fetch up to five listings and preview deterministic job extraction. This path does not create opportunities, update seen state, call AI, or send Telegram posts. Check a source preview before enabling it.
@@ -38,6 +42,8 @@ Set `TELEGRAM_DM_ENABLED=true` and `TELEGRAM_DM_CHAT_ID` only if private copies 
 
 Accepted opportunities are written to `publish_queue` for enabled channels whose `categories` include the classified category. The worker claims one due row per minute with a database lock. It enforces the global and per-channel limits, spaces multipart sends, records Telegram message IDs, retries ordinary failures at 1m/5m/30m/2h, and alerts when attempts are exhausted. A possibly accepted Telegram send is marked `needs_review` and is not retried.
 
+Job posts use the BikatTech layout: emoji title and labeled company/location/type/qualification/experience/vacancies/deadline fields, then Job Overview, Key Responsibilities, Requirements, and How to Apply. Email applications include the CV/cover-letter/credentials instruction and a title-based subject; other applications use `Apply 👉Here`. Posts end with the BikatTech follow line and relevant hashtags. The final message has `View Details` and `Apply Here` buttons; when no separate application URL is available, both use the original listing URL.
+
 ## Operations
 
 ```powershell
@@ -49,5 +55,7 @@ npm run run-automation
 `npm run run-automation` runs one bounded tick; with `DRY_RUN=true` it performs a no-persistence preview. Set `MAX_SOURCES_PER_TICK` to cap the number of due sources processed in one tick. The source interval is jittered slightly after each run to spread requests over time.
 
 The scheduler alerts the configured owner chat when a source changes to degraded/down or recovers. Set the `owner_alert_chat_id` setting in Supabase, or configure `TELEGRAM_DM_CHAT_ID`. The scheduler also records a heartbeat and alerts at most once per day if no Telegram posts have been recorded for 24 hours after its first day of operation.
+
+On each tick, the database retention function deletes `opportunities` and catalog `jobs` older than seven days and trims each table to its 100 newest rows. Pruning an opportunity cascades to its queued delivery. Run history and delivery audit records have separate retention rules.
 
 Never commit `.env`, Supabase credentials, AI keys, bot tokens, or private chat IDs. GitHub Actions tick logs should contain only the endpoint response, not secrets.

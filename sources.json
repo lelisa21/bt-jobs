@@ -6,6 +6,7 @@
     "linkSelector": "a[href*='/job-detail/']",
     "linkPattern": "^/job-detail/[^/?]+$",
     "categories": ["job"],
+    "resolve_original_source": true,
     "interval_minutes": 60,
     "max_items_per_run": 25,
     "freshness_hours": 72,
@@ -22,12 +23,13 @@
     "cardSelector": ".job-card-item-container",
     "titleSelector": "a[href*='/job/']",
     "categories": ["job"],
-    "interval_minutes": 60,
-    "max_items_per_run": 25,
+    "resolve_original_source": true,
+    "interval_minutes": 30,
+    "max_items_per_run": 30,
     "freshness_hours": 72,
     "respect_robots": true,
-    "enabled": false,
-    "config": { "attribution": "EthioJobs public listing/detail pages; disabled pending an extracted technology-job test pass." }
+    "enabled": true,
+    "config": { "attribution": "EthioJobs public listing/detail pages; robots.txt permits public job routes. Technology relevance is filtered before publication." }
   },
   {
     "name": "ethiotechjobs",
@@ -36,6 +38,7 @@
     "linkSelector": "a[href*='/jobs/']",
     "linkPattern": "^/jobs/[^/?]+$",
     "categories": ["job", "internship"],
+    "resolve_original_source": true,
     "interval_minutes": 60,
     "max_items_per_run": 25,
     "freshness_hours": 72,
@@ -77,7 +80,7 @@
     "max_items_per_run": 25,
     "freshness_hours": 72,
     "respect_robots": true,
-    "config": { "attribution": "Disabled: job listings appear to require account access and public scraping permission/layout are unverified." }
+    "config": { "attribution": "Disabled: the configured afriwork.app host did not resolve, while afriwork.com redirects to a parked lander. Require a verified public listings URL or official feed/API; do not scrape account-only pages." }
   },
   {
     "name": "opportunity_alerts",

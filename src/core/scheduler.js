@@ -2,6 +2,7 @@ const crypto = require('crypto');
 const path = require('path');
 const cfg = require('../config');
 const pipeline = require('../jobs/pipeline');
+const opportunityStore = require('../storage/opportunity-store');
 const sourceStore = require('../storage/source-store');
 const runStore = require('../storage/run-store');
 const settingsStore = require('../storage/settings-store');
@@ -80,6 +81,9 @@ async function tick(trigger = 'tick') {
     if (!lockAcquired) return { skipped: true, reason: 'another scheduler tick holds the database lease', sources: [] };
     const outcomes = [];
     try {
+      await opportunityStore.pruneRetained()
+        .then((removed) => { if (removed) process.stdout.write(`[retention] removed ${removed} expired or over-limit job record(s).\n`); })
+        .catch((error) => process.stderr.write(`[retention] job data cleanup failed: ${error.message}\n`));
       if (await settingsStore.get('automation_enabled', true) === false) {
         await heartbeat();
         return { skipped: true, reason: 'automation is paused', sources: [] };

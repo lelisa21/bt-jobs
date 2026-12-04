@@ -59,9 +59,10 @@ let lastRun = null;
 let channelVerified = false;
 
 async function processItem(src, item, stats, preparedDetail = null, runId = null, options = {}) {
-  const canonicalUrl = canonicalizeUrl(item.url) || item.url;
-  const uKey = 'u:' + sha(canonicalUrl);
+  const intakeCanonicalUrl = canonicalizeUrl(item.url) || item.url;
+  const uKey = 'u:' + sha(intakeCanonicalUrl);
   const detail = preparedDetail || await fetchDetail(src, item);
+  const canonicalUrl = canonicalizeUrl(detail.url) || detail.url;
   if (!preparedDetail) stats.fetched++;
   let job;
   const reject = async (code, reason, title = detail.title, category = 'job', relevanceScore = null) => {
@@ -208,7 +209,8 @@ async function processItem(src, item, stats, preparedDetail = null, runId = null
       log(`AI enhancement unavailable; deterministic extraction continued: ${error.message}`);
     }
   }
-  const post = buildOpportunityPost(classification.category, job, { ...detail, source: src.name }, cfg.channelHandle);
+  const displaySource = detail.source || src.name;
+  const post = buildOpportunityPost(classification.category, job, { ...detail, source: displaySource }, cfg.channelHandle);
   let opportunityId = null;
   let queueResult = null;
   const claimData = {
@@ -216,7 +218,7 @@ async function processItem(src, item, stats, preparedDetail = null, runId = null
     canonicalUrl,
     dedupeKey,
     contentHash: ruleContentHash,
-    data: { ...job, source: src.name },
+    data: { ...job, source: displaySource, ingested_from: src.name },
     apply: job.apply,
     publishedAtSource: published && new Date(published.timestamp).toISOString(),
     deadline: expiryDate,
@@ -257,7 +259,7 @@ async function processItem(src, item, stats, preparedDetail = null, runId = null
       return;
     }
   } else if (!cfg.dryRun) {
-    opportunityId = await saveOpportunityState({ url: detail.url, title: job.title, status: 'discovered', data: { ...job, source: src.name }, apply: job.apply, firstSeenAt: detail.firstSeenAt, category: classification.category, relevanceScore: classification.relevance_score, extractionMethod, sourceId: src.id });
+    opportunityId = await saveOpportunityState({ url: detail.url, title: job.title, status: 'discovered', data: { ...job, source: displaySource, ingested_from: src.name }, apply: job.apply, firstSeenAt: detail.firstSeenAt, category: classification.category, relevanceScore: classification.relevance_score, extractionMethod, sourceId: src.id });
     if (classification.category === 'job') {
       const result = await catalog.upsert(createJobRecord(job, detail));
       if (result.created) stats.catalogued++;

@@ -2,6 +2,7 @@
 const cheerio = require('cheerio');
 const axios = require('axios');
 const Parser = require('rss-parser');
+const net = require('node:net');
 const cfg = require('../config');
 const { isDirectApplicationUrl } = require('../jobs/application-link');
 const { extractPublicationValue } = require('./publication-date');
@@ -21,6 +22,9 @@ const APPLY_RE = /\b(?:apply|application|how to apply|submit (?:an? )?(?:applica
 const APPLY_PATH_RE = /(?:^|\/)(?:job[-_])?(?:application|apply)(?:\/|$)/i;
 const NOT_APPLY_PATH_RE = /\/(?:login|signin|signup|register|career(?:-guide)?|help|faq)(?:\/|$)/i;
 const BAD_PATH = /\/(login|signin|signup|register|about|contact|privacy|terms|category|categories|tag|tags|page|blog|faq|pricing|employers?|companies|company)(\/|$|\?)/i;
+const ORIGINAL_SOURCE_LABEL = /\b(?:original (?:source|job|listing|posting)|posted on|apply (?:on|via|through|now|here)|(?:view|see) (?:the )?(?:(?:original|full) )?(?:job|listing|posting|details)|source (?:job|listing|posting))\b/i;
+const JOB_POSTING_PATH = /(?:^|\/)(?:jobs?|job[-_]details?|vacanc(?:y|ies)|positions?|opportunities?|careers?)(?:\/|[-_])[^/?]+/i;
+const MAX_ORIGINAL_SOURCE_HOPS = 3;
 
 function enqueueHost(url, operation, minDelay = MIN_HOST_DELAY_MS) {
   const hostname = new URL(url).hostname.toLowerCase();
@@ -48,9 +52,17 @@ function retryDelay(error, attempt) {
   return Math.min(30_000, 500 * (2 ** (attempt - 1)) + Math.floor(Math.random() * 300));
 }
 
-async function requestOnce(url, headers = {}, { minDelay = MIN_HOST_DELAY_MS, allowHttpErrors = false, method = 'GET' } = {}) {
+async function requestOnce(url, headers = {}, {
+  minDelay = MIN_HOST_DELAY_MS,
+  allowHttpErrors = false,
+  method = 'GET',
+  timeoutMs = 25_000,
+  maxAttempts = RETRIES,
+} = {}) {
   let lastError;
-  for (let attempt = 1; attempt <= RETRIES; attempt++) {
+  const attempts = Number.isInteger(maxAttempts) ? Math.max(1, Math.min(maxAttempts, RETRIES)) : RETRIES;
+  const timeout = Number.isFinite(timeoutMs) ? Math.max(1_000, Math.min(timeoutMs, 25_000)) : 25_000;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
     try {
       const response = await enqueueHost(url, () => axios.request({
         url,
@@ -61,7 +73,7 @@ async function requestOnce(url, headers = {}, { minDelay = MIN_HOST_DELAY_MS, al
           Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
           ...headers,
         },
-        timeout: 25000,
+        timeout,
         maxRedirects: 0,
         maxContentLength: MAX_RESPONSE_BYTES,
         responseType: 'text',
@@ -79,7 +91,7 @@ async function requestOnce(url, headers = {}, { minDelay = MIN_HOST_DELAY_MS, al
       const status = Number(error.response && error.response.status || 0);
       const retryable = status === 429 || status >= 500 ||
         /timeout|network|ECONN|ENOTFOUND|ETIMEDOUT|socket hang up/i.test(error.message || '');
-      if (!retryable || attempt === RETRIES) break;
+      if (!retryable || attempt === attempts) break;
       await sleep(retryDelay(error, attempt));
     }
   }
@@ -93,7 +105,7 @@ async function request(url, headers = {}, options = {}) {
   for (let redirects = 0; redirects <= maxRedirects; redirects++) {
     if (options.respectRobots !== false) {
       const parsed = new URL(current);
-      const policy = await robotsPolicy(current);
+      const policy = await robotsPolicy(current, options);
       if (policy.status === 401 || policy.status === 403 || !robotsAllowed(policy.body, `${parsed.pathname}${parsed.search}`)) {
         throw new Error(`Blocked by robots.txt: ${current}`);
       }
@@ -142,14 +154,19 @@ function robotsAllowed(body, pathname) {
   return !rulesForAgent.length || rulesForAgent[0].allow;
 }
 
-async function robotsPolicy(url) {
+async function robotsPolicy(url, options = {}) {
   const parsed = new URL(url);
   const origin = parsed.origin;
   const cached = robotsCache.get(origin);
   if (cached && cached.expiresAt > Date.now()) return cached;
   let policy = { body: '', status: 404 };
   try {
-    const response = await request(`${origin}/robots.txt`, {}, { allowHttpErrors: true, respectRobots: false });
+    const response = await request(`${origin}/robots.txt`, {}, {
+      allowHttpErrors: true,
+      respectRobots: false,
+      timeoutMs: options.timeoutMs,
+      maxAttempts: options.maxAttempts,
+    });
     policy = { body: response.data, status: response.status };
   } catch (error) {
     if (/HTTP 401|HTTP 403/.test(error.message)) policy = { body: '', status: 403 };
@@ -161,10 +178,17 @@ async function robotsPolicy(url) {
   return value;
 }
 
-async function getResponse(url, { respectRobots = true, conditional = false, minDelay = MIN_HOST_DELAY_MS, headers: customHeaders = {} } = {}) {
+async function getResponse(url, {
+  respectRobots = true,
+  conditional = false,
+  minDelay = MIN_HOST_DELAY_MS,
+  headers: customHeaders = {},
+  timeoutMs,
+  maxAttempts,
+} = {}) {
   const parsed = new URL(url);
   if (respectRobots) {
-    const policy = await robotsPolicy(url);
+    const policy = await robotsPolicy(url, { timeoutMs, maxAttempts });
     if (policy.status === 401 || policy.status === 403 || !robotsAllowed(policy.body, `${parsed.pathname}${parsed.search}`)) {
       throw new Error(`Blocked by robots.txt: ${url}`);
     }
@@ -173,19 +197,21 @@ async function getResponse(url, { respectRobots = true, conditional = false, min
   const headers = { ...customHeaders };
   if (conditional && cached && cached.etag) headers['If-None-Match'] = cached.etag;
   if (conditional && cached && cached.lastModified) headers['If-Modified-Since'] = cached.lastModified;
-  const response = await request(url, headers, { minDelay, respectRobots });
-  if (response.status === 304 && cached) return { data: cached.data, unchanged: true };
-  if (!conditional) return { data: response.data, unchanged: false };
+  const response = await request(url, headers, { minDelay, respectRobots, timeoutMs, maxAttempts });
+  const resolvedUrl = finalResponseUrl(response, url);
+  if (response.status === 304 && cached) return { data: cached.data, unchanged: true, url: cached.url || resolvedUrl };
+  if (!conditional) return { data: response.data, unchanged: false, url: resolvedUrl };
   const entry = {
     data: response.data,
     etag: response.headers.etag || null,
     lastModified: response.headers['last-modified'] || null,
+    url: resolvedUrl,
     updatedAt: Date.now(),
   };
   responseCache.delete(url);
   responseCache.set(url, entry);
   if (responseCache.size > MAX_RESPONSE_CACHE_ENTRIES) responseCache.delete(responseCache.keys().next().value);
-  return { data: entry.data, unchanged: false };
+  return { data: entry.data, unchanged: false, url: entry.url };
 }
 
 async function get(url, options) {
@@ -229,6 +255,63 @@ function absolute(href, base) {
   } catch {
     return null;
   }
+}
+
+function normalizedUrl(value) {
+  try {
+    const url = new URL(value);
+    url.hash = '';
+    return url.href.replace(/\/$/, '').toLowerCase();
+  } catch {
+    return '';
+  }
+}
+
+function isOriginalListingUrl(value, baseUrl) {
+  const url = absolute(value, baseUrl);
+  if (!url || !isSafeDestination(url.href) || host(url.hostname) === host(new URL(baseUrl).hostname)) return false;
+  if (!JOB_POSTING_PATH.test(url.pathname) || /(?:^|\/)(?:apply|applications?|login|signin|signup|register)(?:\/|$)/i.test(url.pathname)) return false;
+  return !isDirectApplicationUrl(url.href, baseUrl);
+}
+
+function findOriginalListingUrl($, baseUrl, structuredUrl) {
+  const candidates = new Map();
+  const add = (href, label, priority) => {
+    const url = absolute(href, baseUrl);
+    if (!url || !isOriginalListingUrl(url.href, baseUrl)) return;
+    const current = candidates.get(url.href);
+    if (!current || priority < current.priority) candidates.set(url.href, { url: url.href, label, priority });
+  };
+
+  add(structuredUrl, 'structured job URL', 0);
+  add($('link[rel="canonical"]').first().attr('href'), 'canonical link', 0);
+  add($('meta[property="og:url"]').first().attr('content'), 'Open Graph URL', 1);
+  $('a[href]').each((_, element) => {
+    const label = clean([
+      $(element).text(),
+      $(element).attr('aria-label'),
+      $(element).attr('title'),
+    ].filter(Boolean).join(' ')).replace(/\n/g, ' ').slice(0, 120);
+    if (ORIGINAL_SOURCE_LABEL.test(label)) add($(element).attr('href'), label, 2);
+  });
+  return [...candidates.values()].sort((left, right) => left.priority - right.priority)[0] || null;
+}
+
+function sameOpportunityTitle(leftValue, rightValue) {
+  const ignored = new Set(['apply', 'career', 'job', 'new', 'opportunity', 'position', 'vacancy']);
+  const words = (value) => String(value || '').toLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .split(/\s+/)
+    .filter((word) => word.length > 1 && !ignored.has(word));
+  const left = new Set(words(leftValue));
+  const right = new Set(words(rightValue));
+  const minimum = Math.min(left.size, right.size);
+  if (!minimum) return false;
+  if (left.size === right.size && [...left].every((word) => right.has(word))) return true;
+  if (minimum < 2) return false;
+  let shared = 0;
+  for (const word of left) if (right.has(word)) shared++;
+  return shared >= 2 && shared / minimum >= 0.6;
 }
 
 /* ---------- listing pages ---------- */
@@ -514,8 +597,9 @@ function finalResponseUrl(response, fallback) {
 function isSafeDestination(value) {
   try {
     const url = new URL(value);
-    const host = url.hostname.toLowerCase();
+    const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '');
     if (!['http:', 'https:'].includes(url.protocol)) return false;
+    if (url.username || url.password || net.isIP(host)) return false;
     if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local')) return false;
     if (/^(?:127\.|10\.|192\.168\.|169\.254\.|0\.)/.test(host)) return false;
     const private172 = host.match(/^172\.(\d+)\./);
@@ -631,6 +715,7 @@ function findJobPosting($, pageUrl) {
   const date = deadline && Date.parse(deadline);
 
   return {
+    url: schemaText(posting.url),
     title: schemaText(posting.title),
     company: schemaText(posting.hiringOrganization),
     location: schemaLocation(posting.jobLocation),
@@ -690,7 +775,7 @@ function findStructuredOpportunity($, pageUrl) {
   };
 }
 
-async function fetchDetail(source, item) {
+async function fetchDetail(source, item, options = {}) {
   // Telegram posts (and feeds without a reachable page) already carry their text.
   if (source.type === 'telegram') {
     return {
@@ -713,12 +798,18 @@ async function fetchDetail(source, item) {
     };
   }
   let html;
+  let pageUrl = item.url;
   try {
-    html = await get(item.url, {
+    const originHop = (options.depth || 0) > 0;
+    const response = await (options.fetchPage || getResponse)(item.url, {
       respectRobots: source.respect_robots !== false && source.respectRobots !== false,
       minDelay: Number.isFinite(source.min_request_delay_ms) ? source.min_request_delay_ms : MIN_HOST_DELAY_MS,
       headers: source.headers || source.config && source.config.headers || {},
+      timeoutMs: originHop ? 12_000 : undefined,
+      maxAttempts: originHop ? 1 : undefined,
     });
+    html = response.data;
+    pageUrl = response.url || item.url;
   } catch (err) {
     if (item.text) {
       return {
@@ -733,8 +824,8 @@ async function fetchDetail(source, item) {
     throw err;
   }
   const $ = cheerio.load(html);
-  const jobPosting = findJobPosting($, item.url);
-  const structuredData = findStructuredOpportunity($, item.url);
+  const jobPosting = findJobPosting($, pageUrl);
+  const structuredData = findStructuredOpportunity($, pageUrl);
   const fullText = clean($('body').text());
   const publishedAt = jobPosting && jobPosting.publishedAt ||
     $('meta[property="article:published_time"], meta[name="datePublished"], meta[itemprop="datePosted"]').first().attr('content') ||
@@ -767,21 +858,59 @@ async function fetchDetail(source, item) {
   // candidates are read from the full DOM before removal would hide footers etc.
   const $full = cheerio.load(html);
   $full('script, style, noscript, svg, nav, header, footer, aside, iframe').remove();
-  const rawCandidates = candidatesFrom($full, item.url, text);
+  const rawCandidates = candidatesFrom($full, pageUrl, text);
   if (jobPosting && jobPosting.applicationUrl) {
-    const application = absolute(jobPosting.applicationUrl, item.url);
+    const application = absolute(jobPosting.applicationUrl, pageUrl);
     if (application) rawCandidates.unshift(`"Structured application URL" -> ${application}`);
   }
   if (structuredData && structuredData.applicationUrl) {
-    const application = absolute(structuredData.applicationUrl, item.url);
+    const application = absolute(structuredData.applicationUrl, pageUrl);
     if (application) rawCandidates.unshift(`"Structured registration URL" -> ${application}`);
+  }
+  const visited = new Set(options.visited || []);
+  visited.add(normalizedUrl(item.url));
+  visited.add(normalizedUrl(pageUrl));
+  const originalResolutionEnabled = source.resolve_original_source !== false &&
+    !(source.config && source.config.resolve_original_source === false);
+  if (originalResolutionEnabled && (options.depth || 0) < MAX_ORIGINAL_SOURCE_HOPS) {
+    const original = findOriginalListingUrl($full, pageUrl, jobPosting && jobPosting.url);
+    if (original && !visited.has(normalizedUrl(original.url))) {
+      try {
+        const originSource = {
+          ...source,
+          headers: {},
+          respect_robots: true,
+          respectRobots: true,
+          config: { ...(source.config || {}), headers: {} },
+        };
+        const resolved = await fetchDetail(originSource, { url: original.url, title }, {
+          ...options,
+          depth: (options.depth || 0) + 1,
+          visited,
+        });
+        if (sameOpportunityTitle(title, resolved.title)) {
+          return {
+            ...resolved,
+            publishedAt: resolved.publishedAt || publishedAt || null,
+          };
+        }
+      } catch (error) {
+        process.stderr.write(`[sources] original listing lookup failed for ${original.url}: ${error.message}\n`);
+      }
+    }
   }
   const candidates = source.resolve_application_links === false
     ? rawCandidates
-    : await resolveApplicationCandidates(rawCandidates, item.url);
+    : await resolveApplicationCandidates(rawCandidates, pageUrl);
+  let displaySource = source.name;
+  try {
+    if (host(new URL(pageUrl).hostname) !== host(new URL(source.url).hostname)) {
+      displaySource = host(new URL(pageUrl).hostname);
+    }
+  } catch {}
   return {
-    source: source.name,
-    url: item.url,
+    source: displaySource,
+    url: pageUrl,
     title: clean(title).replace(/\n/g, ' '),
     text: text.length > 150 ? text : clean(item.text || text),
     candidates,

@@ -1,9 +1,12 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
 const cheerio = require('cheerio');
-const { getResponse, robotsAllowed, resolveApplicationCandidates, candidatesFrom, listApi, listSitemap, fetchDetail } = require('../src/sources/scraper');
+const { getResponse, robotsAllowed, resolveApplicationCandidates, candidatesFrom, listApi, listSitemap, listItems, fetchDetail } = require('../src/sources/scraper');
 const { extractGeneral } = require('../src/extractors');
+const { buildPost } = require('../src/presentation/telegram-post');
 
 test('API adapter maps configured nested paths into listing records', () => {
   const source = {
@@ -23,6 +26,31 @@ test('sitemap adapter extracts matching locations and last-modified dates', () =
   assert.equal(records.length, 1);
   assert.equal(records[0].url, 'https://jobs.example/jobs/1');
   assert.equal(records[0].publishedAt, '2026-11-20');
+});
+
+test('EthioJobs selectors keep the full job title instead of card badges', async (t) => {
+  const server = http.createServer((_request, response) => {
+    response.writeHead(200, { 'content-type': 'text/html' });
+    response.end(`<div class="job-card-item-container">
+      <a href="/job/abc123-title">New</a>
+      <a href="/job/abc123-title">Senior Software Engineer</a>
+    </div><a href="/virtual-job-fair/example">Technology Job Fair</a>`);
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+
+  const source = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'sources.json'), 'utf8'))
+    .find((definition) => definition.name === 'ethiojobs');
+  const items = await listItems({
+    ...source,
+    url: `http://127.0.0.1:${server.address().port}/jobs`,
+    respect_robots: false,
+    min_request_delay_ms: 0,
+  });
+
+  assert.equal(items.length, 1);
+  assert.equal(items[0].title, 'Senior Software Engineer');
+  assert.match(items[0].url, /\/job\/abc123-title$/);
 });
 
 test('structured Event data leads category extraction ahead of generic page text', async (t) => {
@@ -65,6 +93,111 @@ test('application redirects resolve to the final direct destination', async () =
     }),
   });
   assert.deepEqual(result, ['"Apply Now" -> https://forms.example/apply/123?source=jobs']);
+});
+
+test('follows matching original-source listings recursively and links to the terminal source', async () => {
+  const firstUrl = 'https://ethiotechjobs.example/jobs/engineer';
+  const secondUrl = 'https://ethiojobs.example/job/engineer';
+  const originalUrl = 'https://company.example/careers/senior-software-engineer';
+  const pages = new Map([
+    [firstUrl, `<main><h1>Senior Software Engineer</h1>
+      <p>Technology role building production software services for a growing engineering team.</p>
+      <a href="${secondUrl}">Apply on EthioJobs</a></main>`],
+    [secondUrl, `<main><h1>Senior Software Engineer</h1>
+      <p>Original listing for a senior software engineer working on backend systems and cloud services.</p>
+      <a href="${originalUrl}">View original posting</a></main>`],
+    [originalUrl, `<main><h1>Senior Software Engineer</h1>
+      <p>Join our engineering team to design, build, and maintain software services used by customers.</p>
+      <a href="https://company.example/apply/engineer">Apply Here</a></main>`],
+  ]);
+  const fetched = [];
+  const fetchOptions = [];
+  const detail = await fetchDetail({
+    name: 'ethiotechjobs',
+    type: 'html',
+    url: 'https://ethiotechjobs.example/',
+    respect_robots: false,
+    headers: { Authorization: 'source-token' },
+    resolve_application_links: false,
+    resolve_original_source: true,
+  }, { url: firstUrl, title: 'Senior Software Engineer' }, {
+    fetchPage: async (url, options) => {
+      fetched.push(url);
+      fetchOptions.push(options);
+      if (!pages.has(url)) throw new Error(`Unexpected fixture URL: ${url}`);
+      return { data: pages.get(url), url };
+    },
+  });
+
+  assert.deepEqual(fetched, [firstUrl, secondUrl, originalUrl]);
+  assert.equal(detail.url, originalUrl);
+  assert.equal(detail.source, 'company.example');
+  assert.match(detail.text, /Join our engineering team/);
+  assert.deepEqual(fetchOptions.slice(1).map(({ respectRobots, headers, timeoutMs, maxAttempts }) => ({
+    respectRobots,
+    headers,
+    timeoutMs,
+    maxAttempts,
+  })), [
+    { respectRobots: true, headers: {}, timeoutMs: 12_000, maxAttempts: 1 },
+    { respectRobots: true, headers: {}, timeoutMs: 12_000, maxAttempts: 1 },
+  ]);
+  const post = buildPost({ title: detail.title, apply: {} }, detail);
+  const buttons = post.messages.flatMap((message) => message.buttons?.inline_keyboard?.[0] || []);
+  assert.equal(buttons.find((button) => button.text === 'View Details').url, originalUrl);
+});
+
+test('does not replace a source with a form or a different job listing', async () => {
+  const listingUrl = 'https://ethiotechjobs.example/jobs/engineer';
+  const unrelatedUrl = 'https://ethiojobs.example/job/other';
+  const pages = new Map([
+    [listingUrl, `<main><h1>Senior Software Engineer</h1>
+      <p>Technology role building production software services for a growing engineering team.</p>
+      <a href="https://forms.gle/example">Application form</a>
+      <a href="${unrelatedUrl}">Apply on EthioJobs</a></main>`],
+    [unrelatedUrl, '<main><h1>Finance Manager</h1><p>Accounting and budgeting role.</p></main>'],
+  ]);
+  const fetched = [];
+  const detail = await fetchDetail({
+    name: 'ethiotechjobs',
+    type: 'html',
+    url: 'https://ethiotechjobs.example/',
+    respect_robots: false,
+    resolve_application_links: false,
+    resolve_original_source: true,
+  }, { url: listingUrl, title: 'Senior Software Engineer' }, {
+    fetchPage: async (url) => {
+      fetched.push(url);
+      return { data: pages.get(url), url };
+    },
+  });
+
+  assert.deepEqual(fetched, [listingUrl, unrelatedUrl]);
+  assert.equal(detail.url, listingUrl);
+  assert.equal(detail.source, 'ethiotechjobs');
+});
+
+test('caps original-source traversal at three hops', async () => {
+  const urls = Array.from({ length: 5 }, (_, index) => `https://source${index}.example/jobs/software-engineer`);
+  const pages = new Map(urls.map((url, index) => [url, `<main><h1>Software Engineer</h1>
+    <p>Build and maintain software systems for the engineering team.</p>
+    ${urls[index + 1] ? `<a href="${urls[index + 1]}">Apply on Source ${index + 1}</a>` : ''}</main>`]));
+  const fetched = [];
+  const detail = await fetchDetail({
+    name: 'ethiotechjobs',
+    type: 'html',
+    url: 'https://ethiotechjobs.example/',
+    respect_robots: false,
+    resolve_application_links: false,
+  }, { url: urls[0], title: 'Software Engineer' }, {
+    fetchPage: async (url) => {
+      fetched.push(url);
+      return { data: pages.get(url), url };
+    },
+  });
+
+  assert.equal(fetched.length, 4);
+  assert.equal(detail.url, urls[3]);
 });
 
 test('application contact extraction ranks apply-section email and excludes site support contacts', () => {
