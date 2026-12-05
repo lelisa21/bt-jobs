@@ -366,7 +366,7 @@ The work is done only when **all** of these are demonstrably true:
 
 ### 15.2 Sleep-tolerant, restart-safe design (required)
 1. **No timing logic in process memory.** Every source has `next_run_at` in the database. A single `tick()` function finds sources/queue rows that are due, takes DB locks, does the work and returns. `tick()` runs (a) once on boot, (b) every 60 s via `setInterval` while awake, and (c) whenever `POST /api/tick` is called. Missing a whole hour of ticks must cause an orderly **catch-up** (bounded burst: max N sources and M posts per tick, spread over time), never a flood and never lost items.
-2. **No local state.** Delete use of `data/*.json`, `automation-state/`, local JSONL logs and any file cache. Logs go to stdout and to `run_events` (with a retention job deleting events older than 14 days to stay inside Supabase's free storage).
+2. **No local state.** Delete use of `data/*.json`, `automation-state/`, local JSONL logs and any file cache. Logs go to stdout and to `run_events` (with a retention job keeping at most seven days and 100 newest records per job-history table).
 3. **Restart-safe publishing.** Rows stuck in `publishing` longer than 10 minutes are returned to the queue or marked `needs_review` by `tick()` (lease expiry). Keep the existing resumable multi-message delivery.
 4. **Graceful shutdown:** on `SIGTERM` stop taking new work, finish or checkpoint the current send, release locks, exit within 10 s.
 5. **Cold-start speed:** lazy-load heavy modules, no migrations on boot (run `npm run migrate` from the deploy step or manually), health route available within a few seconds.

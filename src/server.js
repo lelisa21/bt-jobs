@@ -3,6 +3,7 @@ const scheduler = require('./core/scheduler');
 const { createApp } = require('./web/app');
 const { checkChannelAdmin, checkDirectChat } = require('./integrations/telegram');
 const authService = require('./auth/service');
+const { createRetryingInitializer } = require('./core/retrying-initializer');
 
 cfg.validate({
   needTelegram: cfg.postingEnabled,
@@ -13,7 +14,23 @@ cfg.validate({
   needAdmin: !cfg.dryRun,
 });
 
-const app = createApp({ scheduler });
+let schedulerReady = cfg.dryRun;
+const initialization = createRetryingInitializer({
+  initialize: async () => {
+    await authService.seedAdmin();
+    await scheduler.initialize();
+  },
+  start: () => scheduler.start(),
+  onReady: () => {
+    schedulerReady = true;
+    console.log('Scheduler initialization completed.');
+  },
+  onError: (error) => {
+    schedulerReady = false;
+    console.error(`Scheduler initialization failed; retrying: ${error.message}`);
+  },
+});
+const app = createApp({ scheduler, isReady: () => schedulerReady });
 const server = app.listen(cfg.port, cfg.host, () => {
   console.log(`BikatTech portal listening on http://${cfg.host}:${cfg.port} (scheduler=${cfg.schedulerMode}${cfg.dryRun ? ', DRY RUN' : ''}${cfg.postingEnabled ? ', Telegram enabled' : ', catalog only'})`);
   if (cfg.postingEnabled) {
@@ -28,15 +45,15 @@ const server = app.listen(cfg.port, cfg.host, () => {
       console.error(`Telegram preflight failed: ${err.message}`);
     });
   }
-  if (!cfg.dryRun) authService.seedAdmin().then(() => scheduler.initialize()).then(() => scheduler.start()).catch((error) => {
-    console.error(`Scheduler initialization failed: ${error.message}`);
-  });
+  if (!cfg.dryRun) initialization.start();
 });
 
 let closing = false;
 async function close(signal) {
   if (closing) return;
   closing = true;
+  schedulerReady = false;
+  initialization.stop();
   console.log(`${signal} received; draining scheduler and closing HTTP server.`);
   const hardStop = setTimeout(() => process.exit(1), 9500);
   hardStop.unref?.();

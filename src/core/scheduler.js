@@ -4,7 +4,6 @@ const cfg = require('../config');
 const pipeline = require('../jobs/pipeline');
 const opportunityStore = require('../storage/opportunity-store');
 const sourceStore = require('../storage/source-store');
-const runStore = require('../storage/run-store');
 const settingsStore = require('../storage/settings-store');
 const seenStore = require('../storage/seen-store');
 const { getSupabaseClient, requireNoError } = require('../integrations/supabase');
@@ -16,14 +15,6 @@ let tickInFlight = null;
 let interval = null;
 let stopping = false;
 const TICK_LOCK_LEASE_SECONDS = 600;
-
-async function pruneOldRunEvents(now = new Date()) {
-  const last = await settingsStore.get('run_events_pruned_at');
-  if (last && now.getTime() - Date.parse(last) < 24 * 60 * 60 * 1000) return 0;
-  const removed = await runStore.pruneEvents();
-  await settingsStore.set('run_events_pruned_at', now.toISOString());
-  return removed;
-}
 
 async function alertIfMemoryHigh(now = new Date()) {
   const rssMb = Math.round(process.memoryUsage().rss / 1024 / 1024);
@@ -119,7 +110,6 @@ async function tick(trigger = 'tick') {
         }
       }
       await heartbeat();
-      await pruneOldRunEvents().catch((error) => process.stderr.write(`[retention] cleanup failed: ${error.message}\n`));
       await alertIfMemoryHigh().catch((error) => process.stderr.write(`[memory] alert check failed: ${error.message}\n`));
       await alertIfNoRecentPosts();
       return { skipped: false, sourceCount: outcomes.length, sources: outcomes };

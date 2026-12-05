@@ -23,6 +23,7 @@ function createApp({
   settings = cfg,
   pipeline = defaultPipeline,
   scheduler = defaultScheduler,
+  isReady = () => true,
   apiDependencies = {},
 } = {}) {
   const app = express();
@@ -77,10 +78,16 @@ function createApp({
     res.json({ ok: true, uptime: Math.floor(process.uptime()) });
   });
 
+  app.get('/ready', (_req, res) => {
+    if (!isReady()) return res.status(503).json({ ok: false, ready: false, status: 'initializing' });
+    res.json({ ok: true, ready: true });
+  });
+
   app.post('/api/tick', (req, res) => {
     if (scheduler.isStopping && scheduler.isStopping()) return res.status(503).json({ error: 'Server is shutting down' });
     const supplied = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
     if (!settings.tickToken || !safeEq(supplied, settings.tickToken)) return res.status(401).json({ error: 'Unauthorized' });
+    if (!isReady()) return res.status(503).json({ error: 'Scheduler is not ready' });
     scheduler.tick('api-tick').catch((error) => console.error(`API tick failed: ${error.message}`));
     res.status(202).json({ accepted: true });
   });

@@ -56,6 +56,6 @@ npm run run-automation
 
 The scheduler alerts the configured owner chat when a source changes to degraded/down or recovers. Set the `owner_alert_chat_id` setting in Supabase, or configure `TELEGRAM_DM_CHAT_ID`. The scheduler also records a heartbeat and alerts at most once per day if no Telegram posts have been recorded for 24 hours after its first day of operation.
 
-On each tick, the database retention function deletes `opportunities` and catalog `jobs` older than seven days and trims each table to its 100 newest rows. Pruning an opportunity cascades to its queued delivery. Run history and delivery audit records have separate retention rules.
+On each tick, the database retention function deletes job-related records older than seven days and trims `opportunities`, catalog `jobs`, `seen_listings`, `publish_logs`, `runs`, and `run_events` to at most 100 newest eligible rows per table. Pruning an opportunity cascades to its queued delivery. Active publishing opportunities, unresolved channel posts, and pending direct messages are retained until resolved; expired delivery claims are removed. Source configuration, settings, channels, and administrator records are not pruned.
 
 Never commit `.env`, Supabase credentials, AI keys, bot tokens, or private chat IDs. GitHub Actions tick logs should contain only the endpoint response, not secrets.

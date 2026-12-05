@@ -36,9 +36,9 @@ Enabled sources, intervals, health, and extraction settings are in Supabase. `so
 
 EthioJobs is configured as an enabled, higher-frequency source (30-minute interval, up to 30 listings per run); its public `/job/...` routes are allowed by its current `robots.txt`. The technology classifier still filters listings before extraction and publishing. Apply this definition to an existing database without changing other sources with `npm run sync:sources -- --name ethiojobs`. Afriwork remains disabled until its public listing URL or official feed/API is verified; do not scrape account-only pages.
 
-The scheduler prunes job records on each tick: both `opportunities` and the job `jobs` catalog retain only records from the last seven days and at most the 100 newest records per table. Pruning an opportunity also removes its queued delivery; do not use this short listing-retention policy for operational run history or delivery audit logs.
+The scheduler prunes job data on each tick. The `opportunities`, `jobs`, `seen_listings`, `publish_logs`, `runs`, and `run_events` tables retain only the last seven days and at most the 100 newest eligible rows per table. Pruning an opportunity also removes its queued delivery. Active publishing opportunities, unresolved channel posts, and pending direct messages are preserved until resolved; expired delivery claims are removed. Source configuration, settings, channels, and administrator records are not job-history data and are not pruned.
 
-The scheduler checks for due sources at startup and every minute. `POST /api/tick` is an optional authenticated backup trigger; the GitHub Actions workflow calls only this endpoint. Catch-up work is bounded by `MAX_SOURCES_PER_TICK` (default 3), each source's item cap, and one queued delivery per tick. Scheduled items remain in the database across restarts and Render sleep. Queue claims that remain in `publishing` for 10 minutes are moved to `needs_review` because a Telegram outcome may be ambiguous.
+The scheduler checks for due sources at startup and every minute. `/health` reports process liveness; `/ready` reports scheduler readiness and remains unavailable until database-backed initialization succeeds. If startup initialization fails transiently, the service retries with bounded exponential backoff; authenticated `POST /api/tick` requests return `503` until it is ready. The GitHub Actions workflow calls only this endpoint. Catch-up work is bounded by `MAX_SOURCES_PER_TICK` (default 3), each source's item cap, and one queued delivery per tick. Scheduled items remain in the database across restarts and Render sleep. Queue claims that remain in `publishing` for 10 minutes are moved to `needs_review` because a Telegram outcome may be ambiguous.
 
 Telegram sending is off by default. To enable it, set `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHANNEL_ID`, and `POSTING_ENABLED=true`, verify bot permissions, then test in a private channel first. Keep posting off while validating source extraction. Optional AI enhancement is off by default (`GEMINI_ENABLED=false`). Deterministic extraction decides relevance, eligibility, and application details; AI can fill missing descriptive fields only. The Settings page lets an admin change provider model identifiers. Builds run `npm run verify:ai-config` to check configured flags and model identifiers. Run `npm run verify:ai-config -- --remote` with provider keys before enabling a model to verify account access. AI has a 10-call run cap, a 50-call daily database cap, five-second provider spacing, and a persisted 30-minute circuit breaker after three consecutive failures.
 
@@ -88,7 +88,7 @@ Cloudflare Pages can serve the same `web/dist` build. For API routes, use a Page
 - Include application tables (`sources`, `opportunities`, `publish_queue`, `publish_logs`, `runs`, `run_events`, settings, channels, auth sessions, and locks) in recovery planning. Reapply only migrations absent from the restored schema via `npm run migrate`.
 - If a deploy is interrupted, redeploy the last healthy image. Queue entries remain in Supabase; inspect `publishing` rows older than 10 minutes and `needs_review` outcomes before retrying.
 - If the admin password changes, update the environment and restart. To rotate `SESSION_SECRET`, expect existing sessions to expire and sign in again.
-- `run_events` older than 14 days are deleted once daily. `runs` and publish history remain available for operational review.
+- Job-related run and publish history is retained for at most seven days and 100 newest rows per table. Unresolved delivery state is preserved until it is no longer in flight.
 
 ## Resource profile and verification
 
@@ -119,6 +119,7 @@ These are manual staging checks. This workspace run did not deploy to Render/Ver
 ## Useful endpoints
 
 - `GET /health`: inexpensive deployment health check.
+- `GET /ready`: scheduler readiness check; returns `503` while startup is still retrying.
 - `GET /api/public/opportunities`: public, short-cache opportunity listings.
 - `POST /api/tick`: authenticated scheduler wake-up; it returns after accepting the bounded tick.
 - Authenticated `POST /api/sources/:id/test`: safe listing/extraction preview; it does not publish.
