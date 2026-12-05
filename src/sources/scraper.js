@@ -783,6 +783,7 @@ async function fetchDetail(source, item, options = {}) {
       source: source.name,
       url: item.url,
       title: item.title,
+      titleObserved: Boolean(item.title),
       text: item.text,
       candidates: item.candidates || [],
       publishedAt: item.publishedAt || null,
@@ -794,6 +795,7 @@ async function fetchDetail(source, item, options = {}) {
       source: source.name,
       url: item.url,
       title: item.title,
+      titleObserved: Boolean(item.title),
       text: item.text,
       candidates: item.candidates || [],
       publishedAt: item.publishedAt || null,
@@ -819,6 +821,7 @@ async function fetchDetail(source, item, options = {}) {
         source: source.name,
         url: item.url,
         title: item.title,
+        titleObserved: false,
         text: item.text,
         candidates: [],
         publishedAt: item.publishedAt || extractPublicationValue(item.text),
@@ -836,11 +839,11 @@ async function fetchDetail(source, item, options = {}) {
     $('time[itemprop="datePosted"][datetime], time[pubdate][datetime], time[class*="publish"][datetime]').first().attr('datetime') ||
     item.publishedAt ||
     extractPublicationValue(fullText);
-  const title =
+  const observedTitle =
     clean($('h1').first().text()) ||
     $('meta[property="og:title"]').attr('content') ||
-    clean($('title').text()) ||
-    item.title;
+    clean($('title').text());
+  const title = observedTitle || item.title;
 
   $('script, style, noscript, svg, nav, footer, aside, form, iframe').remove();
   $('header').filter((_, el) => !$(el).closest('main').length).remove();
@@ -906,7 +909,12 @@ async function fetchDetail(source, item, options = {}) {
           depth: (options.depth || 0) + 1,
           visited,
         });
-        if (sameOpportunityTitle(title, resolved.title)) {
+        if (!resolved.titleObserved) {
+          sourceResolution = {
+            status: 'title_unverified',
+            steps: [{ ...step, outcome: 'title_unverified', resolvedUrl: resolved.url }],
+          };
+        } else if (sameOpportunityTitle(title, resolved.title)) {
           return {
             ...resolved,
             publishedAt: resolved.publishedAt || publishedAt || null,
@@ -920,11 +928,12 @@ async function fetchDetail(source, item, options = {}) {
               },
             } : {}),
           };
+        } else {
+          sourceResolution = {
+            status: 'title_mismatch',
+            steps: [{ ...step, outcome: 'title_mismatch', resolvedUrl: resolved.url }],
+          };
         }
-        sourceResolution = {
-          status: 'title_mismatch',
-          steps: [{ ...step, outcome: 'title_mismatch', resolvedUrl: resolved.url }],
-        };
       } catch (error) {
         process.stderr.write(`[sources] original listing lookup failed for ${original.url}: ${error.message}\n`);
         sourceResolution = {
@@ -947,6 +956,7 @@ async function fetchDetail(source, item, options = {}) {
     source: displaySource,
     url: pageUrl,
     title: clean(title).replace(/\n/g, ' '),
+    titleObserved: Boolean(observedTitle),
     text: text.length > 150 ? text : clean(item.text || text),
     candidates,
     jobPosting,

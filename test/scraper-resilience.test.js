@@ -133,6 +133,7 @@ test('follows matching original-source listings recursively and links to the ter
   assert.deepEqual(fetched, [firstUrl, secondUrl, originalUrl]);
   assert.equal(detail.url, originalUrl);
   assert.equal(detail.source, 'company.example');
+  assert.equal(detail.titleObserved, true);
   assert.equal(detail.sourceResolution.status, 'resolved');
   assert.deepEqual(detail.sourceResolution.steps.map(({ fromUrl, candidateUrl, outcome }) => ({
     fromUrl,
@@ -189,6 +190,32 @@ test('does not replace a source with a form or a different job listing', async (
   assert.equal(detail.source, 'ethiotechjobs');
   assert.equal(detail.sourceResolution.status, 'title_mismatch');
   assert.equal(detail.sourceResolution.steps[0].candidateUrl, unrelatedUrl);
+});
+
+test('does not trust an inherited title to validate an original-source page', async () => {
+  const listingUrl = 'https://board.example/jobs/software-engineer';
+  const candidateUrl = 'https://company.example/job/software-engineer';
+  const detail = await fetchDetail({
+    name: 'board',
+    type: 'html',
+    url: 'https://board.example/jobs',
+    respect_robots: false,
+    resolve_original_source: true,
+  }, { url: listingUrl, title: 'Software Engineer' }, {
+    fetchPage: async (url) => ({
+      data: url === listingUrl
+        ? `<main><h1>Software Engineer</h1><p>${'Build software services. '.repeat(8)}</p><a href="${candidateUrl}">View original posting</a></main>`
+        : '<main><p>Content is rendered by the site application.</p></main>',
+      url,
+    }),
+    traceOriginalSource: true,
+  });
+
+  assert.equal(detail.url, listingUrl);
+  assert.equal(detail.title, 'Software Engineer');
+  assert.equal(detail.titleObserved, true);
+  assert.equal(detail.sourceResolution.status, 'title_unverified');
+  assert.equal(detail.sourceResolution.steps[0].candidateUrl, candidateUrl);
 });
 
 test('caps original-source traversal at three hops', async () => {

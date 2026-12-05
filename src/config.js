@@ -12,6 +12,7 @@ const openRouterApiKey = String(process.env.OPENROUTER_API_KEY || '').trim();
 const openRouterEnabled = process.env.OPENROUTER_ENABLED === undefined
   ? false
   : bool(process.env.OPENROUTER_ENABLED);
+const groqApiKey = String(process.env.GROQ_API_KEY || '').trim();
 const configuredChannelId = String(process.env.TELEGRAM_CHANNEL_ID || '').trim();
 const channelHandle = String(process.env.CHANNEL_HANDLE || '@BikatTech').trim();
 const telegramChannelId = /^-100\d+$/.test(configuredChannelId) ? configuredChannelId : channelHandle;
@@ -37,6 +38,9 @@ const cfg = {
   openRouterApiKey,
   openRouterModel: String(process.env.OPENROUTER_MODEL || '').trim(),
   openRouterEnabled,
+  groqApiKey,
+  groqModel: String(process.env.GROQ_MODEL || '').trim(),
+  groqEnabled: bool(process.env.GROQ_ENABLED),
   botToken: process.env.TELEGRAM_BOT_TOKEN,
   channelId: telegramChannelId,
   channelHandle,

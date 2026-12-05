@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const { testSource } = require('../src/sources/test-source');
 
 test('reports source resolution and application candidates without exposing contact data or URL queries', async () => {
-  const listingUrl = 'https://board.example/job/software-engineer?campaign=private';
+  const listingUrl = 'https://board.example/job/70adf632-6553-419c-9e53-e009cd090908?campaign=private';
   const finalUrl = 'https://company.example/careers/software-engineer?session=private#apply';
   let traceWasRequested = false;
   const result = await testSource({
@@ -21,10 +21,12 @@ test('reports source resolution and application candidates without exposing cont
         source: 'company.example',
         url: finalUrl,
         title: 'Software Developer',
+        titleObserved: true,
         text: 'Design, build, and maintain production software applications for a growing engineering team.',
         candidates: [
           '"Apply Now" -> https://company.example/apply/software-engineer?token=private',
           '"Documents for dev [at] company [dot] org" -> https://company.example/attachments/contact%40company.example?token=private',
+          '"Callback number" -> https://company.example/attachments/+251911222333?token=private',
           'email -> contact@example.com',
           'phone -> +251 911 222 333',
         ],
@@ -43,9 +45,10 @@ test('reports source resolution and application candidates without exposing cont
 
   const [preview] = result.previews;
   assert.equal(traceWasRequested, true);
-  assert.equal(preview.listedUrl, 'https://board.example/job/software-engineer');
+  assert.equal(preview.listedUrl, 'https://board.example/job/70adf632-6553-419c-9e53-e009cd090908');
   assert.equal(preview.url, 'https://company.example/careers/software-engineer');
   assert.equal(preview.source, 'company.example');
+  assert.equal(preview.titleObserved, true);
   assert.equal(preview.sourceResolution.status, 'resolved');
   assert.equal(preview.sourceResolution.steps[0].candidateUrl, 'https://company.example/careers/software-engineer');
   assert.deepEqual(preview.candidates[0], {
@@ -54,9 +57,11 @@ test('reports source resolution and application candidates without exposing cont
     path: '/apply/software-engineer',
     url: 'https://company.example/apply/software-engineer',
   });
-  assert.equal(preview.candidates.length, 2);
+  assert.equal(preview.candidates.length, 3);
   assert.match(preview.candidates[1].url, /^https:\/\/company\.example\/attachments\//);
+  assert.match(preview.candidates[2].url, /^https:\/\/company\.example\/attachments\//);
   assert.doesNotMatch(JSON.stringify(preview), /contact%40company\.example|dev \[at\] company \[dot\] org/i);
+  assert.doesNotMatch(JSON.stringify(preview), /251911222333/);
   assert.deepEqual(preview.preview.apply, {
     method: 'link',
     url: 'https://company.example/apply/software-engineer',

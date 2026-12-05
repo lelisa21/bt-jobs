@@ -4,6 +4,8 @@ const store = require('../storage/seen-store');
 const { listItems, fetchDetail, loadSources, sleep } = require('../sources/scraper');
 const { extractJob } = require('../integrations/gemini');
 const { extractJob: extractOpenRouterJob } = require('../integrations/openrouter');
+const { hasConfiguredProviders } = require('../integrations/job-summary');
+const { handleScrapedJob } = require('./scraped-job-handler');
 const defaultAiEnhancer = require('./ai-enhancer');
 const aiBudgetStore = require('../storage/ai-budget-store');
 const { buildOpportunityPost } = require('../presentation/telegram-post');
@@ -161,10 +163,31 @@ async function processItem(src, item, stats, preparedDetail = null, runId = null
 
   const aiAdapter = options.aiEnhancer || defaultAiEnhancer;
   const aiEnabled = options.aiEnhancer ? options.aiEnhancer.enabled === true : cfg.geminiEnabled;
+  const summaryHandler = options.scrapedJobHandler || handleScrapedJob;
   stats.aiCandidates = Number(stats.aiCandidates) || 0;
   stats.aiCalls = Number(stats.aiCalls) || 0;
   const withinAiCap = classification.category === 'job' && stats.aiCandidates < cfg.maxAiJobsPerRun;
+  let aiCandidateCounted = false;
+  const beforeAiRequest = async () => {
+    if (stats.aiCalls >= cfg.maxAiCallsPerRun) {
+      const error = new Error('Per-run AI request limit reached.');
+      error.code = 'AI_RUN_LIMIT';
+      throw error;
+    }
+    const allowed = !cfg.supabaseConfigured
+      ? aiBudgetStore.claimLocalDailyCall(cfg.maxAiCallsPerDay)
+      : await aiBudgetStore.claimDailyCall(cfg.maxAiCallsPerDay);
+    if (!allowed) {
+      const error = new Error('Daily AI request limit reached.');
+      error.code = 'AI_DAILY_LIMIT';
+      throw error;
+    }
+    stats.aiCalls++;
+  };
+
   if (aiEnabled && withinAiCap) {
+    stats.aiCandidates++;
+    aiCandidateCounted = true;
     const providers = options.aiEnhancer && Array.isArray(options.aiEnhancer.providers)
       ? options.aiEnhancer.providers
       : [
@@ -179,26 +202,10 @@ async function processItem(src, item, stats, preparedDetail = null, runId = null
           enhance: ({ beforeRequest }) => extractOpenRouterJob(detail, undefined, { ...cfg, currentOpportunity: job }, { beforeRequest }),
         },
       ];
-    stats.aiCandidates++;
     try {
       const enhanced = await aiAdapter.enhance(job, detail.text, { providers,
         enabled: true,
-        beforeRequest: async () => {
-          if (stats.aiCalls >= cfg.maxAiCallsPerRun) {
-            const error = new Error('Per-run AI request limit reached.');
-            error.code = 'AI_RUN_LIMIT';
-            throw error;
-          }
-          const allowed = !cfg.supabaseConfigured
-            ? aiBudgetStore.claimLocalDailyCall(cfg.maxAiCallsPerDay)
-            : await aiBudgetStore.claimDailyCall(cfg.maxAiCallsPerDay);
-          if (!allowed) {
-            const error = new Error('Daily AI request limit reached.');
-            error.code = 'AI_DAILY_LIMIT';
-            throw error;
-          }
-          stats.aiCalls++;
-        },
+        beforeRequest: beforeAiRequest,
       });
       job = enhanced.opportunity;
       if (enhanced.provider) {
@@ -208,6 +215,35 @@ async function processItem(src, item, stats, preparedDetail = null, runId = null
     } catch (error) {
       stats.warnings.push(`AI enhancement unavailable; deterministic extraction continued (${error.message}).`);
       log(`AI enhancement unavailable; deterministic extraction continued: ${error.message}`);
+    }
+  }
+  if (classification.category === 'job') {
+    const summaryProvidersAvailable = hasConfiguredProviders(cfg);
+    const summaryWithinCap = !summaryProvidersAvailable ||
+      aiCandidateCounted ||
+      stats.aiCandidates < cfg.maxAiJobsPerRun;
+    if (summaryWithinCap) {
+      if (summaryProvidersAvailable && !aiCandidateCounted) stats.aiCandidates++;
+      try {
+        const summarized = await summaryHandler({
+          title: job.title,
+          company: job.company || job.organisation || job.provider,
+          overview: job.overview,
+          description: detail.text || job.overview,
+          responsibilities: job.responsibilities,
+          requirements: job.requirements,
+        }, { config: cfg, beforeRequest: beforeAiRequest });
+        job = {
+          ...job,
+          overview: summarized.overview || job.overview,
+          responsibilities: summarized.responsibilities || job.responsibilities,
+          requirements: summarized.requirements || job.requirements,
+          hashtags: summarized.hashtags || job.hashtags,
+        };
+      } catch (error) {
+        stats.warnings.push(`AI summary unavailable; deterministic overview continued (${error.message}).`);
+        log(`AI summary unavailable; deterministic overview continued: ${error.message}`);
+      }
     }
   }
   const displaySource = detail.source || src.name;

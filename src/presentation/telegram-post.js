@@ -6,6 +6,7 @@ const { isDirectApplicationUrl } = require('../jobs/application-link');
 const { normalizeOpportunity } = require('../jobs/opportunity-normalizer');
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const escAttr = (s) => esc(s).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 const tag = (t) => '#' + String(t).replace(/[^A-Za-z0-9]/g, '');
 
 function splitPlainText(value, maxLength = BLOCK_LIMIT) {
@@ -118,6 +119,11 @@ function createBlocks(job, item, handle, options = {}) {
       if (email) addBlock(`📧 <code>${esc(email)}</code>`, { applySection: true, sectionHeading: 'How to Apply' });
       else if (value.startsWith('Email Subject: ')) {
         addBlock(`<b>Email Subject:</b> ${esc(value.slice('Email Subject: '.length))}`, { applySection: true, sectionHeading: 'How to Apply' });
+      } else if (value === 'Apply 👉Here') {
+        const applicationUrl = directApplyUrl || sourceUrl;
+        if (applicationUrl) {
+          addBlock(`Apply 👉 <a href="${escAttr(applicationUrl)}">Here</a>`, { applySection: true, sectionHeading: 'How to Apply' });
+        } else addText(value, { applySection: true, sectionHeading: 'How to Apply' });
       } else addText(value, { applySection: true, sectionHeading: 'How to Apply' });
     },
   });

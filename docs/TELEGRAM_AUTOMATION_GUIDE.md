@@ -30,7 +30,7 @@ For the enabled job boards, detail fetching follows explicit cross-site source l
 
 The weighted classifier reads editable keywords from the Supabase `settings` row `classification_keywords`; source-specific `classification_threshold` can override its threshold. Extractor plugins validate completeness before routing. Jobs, internships, scholarships, hackathons, events, and open-source programs each use a category renderer.
 
-Use authenticated `POST /api/sources/:id/test` to fetch up to five listings and preview deterministic job extraction. Results include the listed and resolved URLs, recursive source-resolution decisions, safe application-link candidates, and specific rejection codes. Contact details and URL query strings are omitted. A `no_candidate` resolution means no link matched the resolver rules; it does not prove the board is the original publisher. This path does not create opportunities, update seen state, call AI, or send Telegram posts. Check a source preview before enabling it.
+Use authenticated `POST /api/sources/:id/test` to fetch up to five listings and preview deterministic job extraction. Results include the listed and resolved URLs, whether the page title was observed, recursive source-resolution decisions, safe application-link candidates, and specific rejection codes. Contact details and URL query strings are omitted. A `no_candidate` resolution means no link matched the resolver rules; it does not prove the board is the original publisher. Recursive hops require an observed matching title; an inherited feed title is not sufficient. This path does not create opportunities, update seen state, call AI, or send Telegram posts. Check a source preview before enabling it.
 
 ## Telegram publishing
 
@@ -38,7 +38,11 @@ Telegram is optional for collection. To publish, set `TELEGRAM_BOT_TOKEN`, `TELE
 
 Set `TELEGRAM_DM_ENABLED=true` and `TELEGRAM_DM_CHAT_ID` only if private copies are wanted. `TELEGRAM_DM_CHAT_ID` must be the numeric ID of a private chat with the bot.
 
-`GEMINI_API_KEY` and `OPENROUTER_API_KEY` are optional. When no AI provider is configured, deterministic extraction continues to run. `DRY_RUN=true` disables persistence and Telegram delivery for a local preview.
+Scraped job descriptions are pre-cleaned by removing HTML tags/entities, normalizing vertical spacing, and separating jammed numbered blocks. The structured AI fallback returns validated JSON fields for `jobOverview`, `responsibilities`, and `requirements`. Gemini, explicitly enabled Groq, and OpenRouter free variants are tried sequentially with a seven-second timeout per request; the calls share existing per-run and daily AI request caps. If all providers fail or are disabled, the local substring-based parser builds safe fields from the description.
+
+The current OpenRouter free cascade uses `nvidia/nemotron-3-ultra-550b-a55b:free`, `baidu/ernie-5.5-flash-preview:free`, and `google/gemma-4-31b-it:free` in that order. The previously requested Qwen 2.5 72B and Meta Llama 3 8B free IDs are not in the current free-model catalog. Groq must be explicitly opted in with `GROQ_ENABLED=true`, `GROQ_API_KEY`, and a currently supported `GROQ_MODEL`; `llama-3.3-70b-specdec` is not in Groq's current supported-model catalog. Gemini uses the configured `GEMINI_MODEL`; use a currently supported model rather than the retired `gemini-1.5-flash`.
+
+The structured fields feed the canonical BikatTech renderer, retaining the field order, email instructions, `Apply 👉Here` link, follow footer, generated title hashtags, and `View Details` / `Apply Here` buttons. Posts still go through the database-backed publish queue and grammY delivery worker, which provides idempotency, rate limits, retries, HTML parsing, and link previews. Do not send a second direct Telegram message from the scraper. `DRY_RUN=true` disables persistence and Telegram delivery for a local preview.
 
 Accepted opportunities are written to `publish_queue` for enabled channels whose `categories` include the classified category. The worker claims one due row per minute with a database lock. It enforces the global and per-channel limits, spaces multipart sends, records Telegram message IDs, retries ordinary failures at 1m/5m/30m/2h, and alerts when attempts are exhausted. A possibly accepted Telegram send is marked `needs_review` and is not retried.
 

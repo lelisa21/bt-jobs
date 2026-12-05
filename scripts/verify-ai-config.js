@@ -2,6 +2,7 @@ require('dotenv').config();
 
 const providers = [
   { enabled: process.env.GEMINI_ENABLED === 'true', key: process.env.GEMINI_API_KEY, model: process.env.GEMINI_MODEL, name: 'Gemini' },
+  { enabled: process.env.GROQ_ENABLED === 'true', key: process.env.GROQ_API_KEY, model: process.env.GROQ_MODEL, name: 'Groq' },
   { enabled: process.env.OPENROUTER_ENABLED === 'true', key: process.env.OPENROUTER_API_KEY, model: process.env.OPENROUTER_MODEL, name: 'OpenRouter' },
 ];
 const modelPattern = /^[a-zA-Z0-9][a-zA-Z0-9._:/-]{0,127}$/;
@@ -21,8 +22,13 @@ if (errors.length) {
 async function verifyRemoteModels() {
   for (const provider of providers.filter((item) => item.enabled)) {
     const gemini = provider.name === 'Gemini';
+    const groq = provider.name === 'Groq';
     const response = await fetch(
-      gemini ? 'https://generativelanguage.googleapis.com/v1beta/models' : 'https://openrouter.ai/api/v1/models',
+      gemini
+        ? 'https://generativelanguage.googleapis.com/v1beta/models'
+        : groq
+          ? 'https://api.groq.com/openai/v1/models'
+          : 'https://openrouter.ai/api/v1/models',
       {
         headers: gemini ? { 'x-goog-api-key': provider.key } : { Authorization: `Bearer ${provider.key}` },
         signal: AbortSignal.timeout(15_000),
@@ -30,8 +36,10 @@ async function verifyRemoteModels() {
     );
     if (!response.ok) throw new Error(`${provider.name} model verification failed (HTTP ${response.status}); credential values are not logged.`);
     const body = await response.json();
-    const models = gemini ? (body.models || []).map((model) => String(model.name || '').replace(/^models\//, '')) : (body.data || []).map((model) => model.id);
-    const routerAlias = !gemini && provider.model === 'openrouter/free';
+    const models = gemini
+      ? (body.models || []).map((model) => String(model.name || '').replace(/^models\//, ''))
+      : (body.data || []).map((model) => model.id);
+    const routerAlias = provider.name === 'OpenRouter' && provider.model === 'openrouter/free';
     if (!models.includes(provider.model) && !routerAlias) throw new Error(`${provider.name} model '${provider.model}' is not available to this configured account.`);
     process.stdout.write(`${provider.name} model identifier verified.\n`);
   }

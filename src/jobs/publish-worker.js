@@ -54,7 +54,7 @@ async function processOne() {
   try {
     delivery = await deliverPost({
       store: seenStore,
-      sendPost: rateLimitedSend,
+      sendPost: (payload) => rateLimitedSend({ ...payload, disableWebPagePreview: false }),
       sourceKey,
       canonicalKey: `c:${opportunity.id}:${channel.id}`,
       title: data.title,

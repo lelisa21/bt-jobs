@@ -76,7 +76,17 @@ test('keeps both action buttons available when the source listing is the only ap
     { text: 'View Details', url: 'https://jobs.example/job/123' },
     { text: 'Apply Here', url: 'https://jobs.example/job/123' },
   ]);
-  assert.match(post.messages[0].text, /Apply 👉Here/);
+  assert.match(post.messages[0].text, /Apply 👉 <a href="https:\/\/jobs\.example\/job\/123">Here<\/a>/);
+});
+
+test('renders a safely escaped inline application link alongside the action buttons', () => {
+  const post = buildPost({
+    title: 'Software Developer',
+    apply: { url: 'https://jobs.example/apply/123?source=channel&team=engineering' },
+  }, { url: 'https://jobs.example/job/123' });
+
+  assert.match(post.messages[0].text, /Apply 👉 <a href="https:\/\/jobs\.example\/apply\/123\?source=channel&amp;team=engineering">Here<\/a>/);
+  assert.deepEqual(post.messages[0].buttons.inline_keyboard[0].map((button) => button.text), ['View Details', 'Apply Here']);
 });
 
 test('uses the required job field and section order', () => {

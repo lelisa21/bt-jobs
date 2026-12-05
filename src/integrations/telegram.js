@@ -4,7 +4,7 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function createTelegramClient(settings = cfg, baseFetch = fetch) {
   if (!settings.botToken) throw new Error('TELEGRAM_BOT_TOKEN is required');
-  const bot = new Bot(settings.botToken, { client: { baseFetch } });
+  const bot = new Bot(settings.botToken, { client: { fetch: baseFetch } });
 
   async function request(operation) {
     let lastError;
@@ -76,13 +76,13 @@ function createTelegramClient(settings = cfg, baseFetch = fetch) {
     return chat;
   }
 
-  async function sendPost({ text, buttons, html = true, chatId = settings.channelId }) {
+  async function sendPost({ text, buttons, html = true, chatId = settings.channelId, disableWebPagePreview = true }) {
     if (typeof text !== 'string' || !text.trim()) throw new Error('Telegram message text is empty');
     if (text.length > 4096) throw new Error(`Telegram message is ${text.length} characters; maximum is 4096`);
     if (chatId === undefined || chatId === null || !String(chatId).trim()) {
       throw new Error('Telegram chat ID is required');
     }
-    const options = { link_preview_options: { is_disabled: true } };
+    const options = { link_preview_options: { is_disabled: disableWebPagePreview } };
     if (html) options.parse_mode = 'HTML';
     if (buttons) options.reply_markup = buttons;
     return request(() => botApi.sendMessage(chatId, text, options));

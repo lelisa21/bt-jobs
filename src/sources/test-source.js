@@ -4,11 +4,18 @@ const {
   getRuleBasedJobRejection,
 } = require('../jobs/rule-based-extractor');
 
+function omitPhone(value) {
+  return String(value || '').replace(/(?<![a-z0-9])\+?\d[\d\s().-]{6,}\d(?![a-z0-9])/gi, (match) => {
+    const digits = match.replace(/\D/g, '').length;
+    return digits >= 9 && digits <= 15 ? '[phone omitted]' : match;
+  });
+}
+
 function safeText(value, maxLength = 160) {
   return String(value || '')
     .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[email omitted]')
     .replace(/[A-Z0-9._%+-]+\s*(?:\[at\]|\(at\)|\s+at\s+)\s*[A-Z0-9.-]+\s*(?:\[dot\]|\(dot\)|\s+dot\s+)\s*[A-Z]{2,}/gi, '[email omitted]')
-    .replace(/\+?\d[\d\s().-]{6,}\d/g, '[phone omitted]')
+    .replace(/(?<![a-z0-9])\+?\d[\d\s().-]{6,}\d(?![a-z0-9])/gi, (match) => omitPhone(match))
     .replace(/\s+/g, ' ')
     .trim()
     .slice(0, maxLength);
@@ -24,7 +31,7 @@ function safeUrl(value) {
     try { path = decodeURIComponent(path); } catch {}
     path = path
       .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[email omitted]')
-      .replace(/\+?\d[\d\s().-]{6,}\d/g, '[phone omitted]');
+      .replace(/(?<![a-z0-9])\+?\d[\d\s().-]{6,}\d(?![a-z0-9])/gi, (match) => omitPhone(match));
     url.pathname = path;
     return url.href;
   } catch {
@@ -88,6 +95,7 @@ async function testSource(source, maxItems = 5, dependencies = {}) {
       sourceResolution: safeSourceResolution(detail.sourceResolution),
       candidates: (detail.candidates || []).map(safeCandidate).filter(Boolean),
       title: safeText(detail.title),
+      titleObserved: typeof detail.titleObserved === 'boolean' ? detail.titleObserved : null,
       extracted: Boolean(job),
       rejectionCode: rejection ? rejection.code : null,
       rejectionReason: rejection ? rejection.message : null,
