@@ -127,11 +127,22 @@ test('follows matching original-source listings recursively and links to the ter
       if (!pages.has(url)) throw new Error(`Unexpected fixture URL: ${url}`);
       return { data: pages.get(url), url };
     },
+    traceOriginalSource: true,
   });
 
   assert.deepEqual(fetched, [firstUrl, secondUrl, originalUrl]);
   assert.equal(detail.url, originalUrl);
   assert.equal(detail.source, 'company.example');
+  assert.equal(detail.sourceResolution.status, 'resolved');
+  assert.deepEqual(detail.sourceResolution.steps.map(({ fromUrl, candidateUrl, outcome }) => ({
+    fromUrl,
+    candidateUrl,
+    outcome,
+  })), [
+    { fromUrl: firstUrl, candidateUrl: secondUrl, outcome: 'followed' },
+    { fromUrl: secondUrl, candidateUrl: originalUrl, outcome: 'followed' },
+    { fromUrl: originalUrl, candidateUrl: undefined, outcome: 'no_candidate' },
+  ]);
   assert.match(detail.text, /Join our engineering team/);
   assert.deepEqual(fetchOptions.slice(1).map(({ respectRobots, headers, timeoutMs, maxAttempts }) => ({
     respectRobots,
@@ -170,11 +181,14 @@ test('does not replace a source with a form or a different job listing', async (
       fetched.push(url);
       return { data: pages.get(url), url };
     },
+    traceOriginalSource: true,
   });
 
   assert.deepEqual(fetched, [listingUrl, unrelatedUrl]);
   assert.equal(detail.url, listingUrl);
   assert.equal(detail.source, 'ethiotechjobs');
+  assert.equal(detail.sourceResolution.status, 'title_mismatch');
+  assert.equal(detail.sourceResolution.steps[0].candidateUrl, unrelatedUrl);
 });
 
 test('caps original-source traversal at three hops', async () => {

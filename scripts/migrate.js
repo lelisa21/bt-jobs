@@ -74,7 +74,9 @@ async function verifySchema(client) {
       to_regprocedure('public.prune_job_data(timestamp with time zone,interval,integer)') is not null as prune_job_data,
       exists (select 1 from information_schema.columns where table_schema='public' and table_name='publish_logs' and column_name='channel_id') as publish_log_channel,
       exists (select 1 from information_schema.columns where table_schema='public' and table_name='publish_logs' and column_name='telegram_message_ids') as publish_log_message_ids,
-      exists (select 1 from information_schema.columns where table_schema='public' and table_name='publish_logs' and column_name='dm_message_ids') as publish_log_dm_message_ids
+      exists (select 1 from information_schema.columns where table_schema='public' and table_name='publish_logs' and column_name='dm_message_ids') as publish_log_dm_message_ids,
+      exists (select 1 from information_schema.columns where table_schema='public' and table_name='runs' and column_name='queued') as runs_queued,
+      exists (select 1 from information_schema.columns where table_schema='public' and table_name='runs' and column_name='queued_posts') as runs_queued_posts
   `);
   const missing = Object.entries(rows[0] || {})
     .filter(([, exists]) => !exists)

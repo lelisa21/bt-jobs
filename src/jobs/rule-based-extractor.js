@@ -4,9 +4,13 @@ const { isDirectApplicationUrl } = require('./application-link');
 const TECH_ROLE = new RegExp([
   '\\bsoftware (?:engineer|developer|programmer|tester)\\b',
   '\\bcomputer programmer\\b',
+  '\\bERP(?:Next)? developer\\b',
+  '\\bAPI (?:engineer|developer)\\b',
+  '\\b(?:software,? )?web\\s*(?:and|&)\\s*app (?:engineer|developer)\\b',
   '\\b(?:web|front[- ]?end|back[- ]?end|full[- ]?stack|mobile|android|ios) (?:app )?(?:engineer|developer)\\b',
   '\\b(?:software|data science|cybersecurity) (?:engineering )?(?:intern|internship|trainee)\\b',
   '\\b(?:network (?:engineer|administrator)|network and systems? administrator)\\b',
+  '\\bdata cent(?:er|re) engineer\\b',
   '\\bsystems? (?:administrator|engineer|analyst)\\b',
   '\\b(?:devops|cloud|security|application support) engineer\\b',
   '\\bdata (?:scientist|analyst|engineer)\\b',
@@ -15,10 +19,12 @@ const TECH_ROLE = new RegExp([
   '\\b(?:database administrator|DBA|cybersecurity (?:specialist|analyst|engineer)|information security analyst|ethical hacker|penetration tester)\\b',
   '\\b(?:hardware engineer|QA engineer|quality assurance engineer|UX designer|UI designer|product designer)\\b',
   '\\b(?:IT support (?:officer|engineer|specialist)|technical support (?:engineer|specialist)|help desk (?:technician|officer)|computer systems analyst|business intelligence analyst|IT project manager)\\b',
+  '\\b(?:IT|ICT) officer\\b',
   '\\b(?:IT|ICT) (?:systems? administrator|network engineer|support specialist)\\b',
 ].join('|'), 'i');
 
 const NON_TECH_ROLE = /\b(?:tender|marketing|sales|account(?:ant|ing)|finance|human resources|HR officer|driver|civil engineer|electrical engineer|mechanical engineer|chemical engineer|construction engineer|teacher|lecturer|nurse|doctor|secretary|customer relations|customer service|dispatcher|sustainability)\b/i;
+const CLOSED_JOB = /\b(?:no longer accepting applications|applications? (?:are|is) closed|(?:job|position|vacancy|vacancies).{0,30}\bclosed\b|position (?:is )?filled|vacancy (?:is )?filled)\b/i;
 const clean = (value) => String(value || '').replace(/\s+/g, ' ').trim();
 const plain = (value) => clean(value).replace(/\*\*/g, '').replace(/[`*_]/g, '');
 
@@ -329,13 +335,26 @@ function extractListingDetails(detail) {
   };
 }
 
-function extractRuleBasedJob(detail) {
-  const title = plain(detail.title);
-  const text = String(detail.text || '');
-  if (!title || text.trim().length < 80 || !TECH_ROLE.test(title) || NON_TECH_ROLE.test(title)) return null;
-  if (/\b(?:no longer accepting applications|applications? (?:are|is) closed|(?:job|position|vacancy|vacancies).{0,30}\bclosed\b|position (?:is )?filled|vacancy (?:is )?filled)\b/i.test(text)) {
-    return null;
+function getRuleBasedJobRejection(detail) {
+  const title = plain(detail && detail.title);
+  const text = String(detail && detail.text || '');
+  if (!title) return { code: 'MISSING_TITLE', message: 'The listing has no usable title.' };
+  if (text.trim().length < 80) return { code: 'DESCRIPTION_TOO_SHORT', message: 'The listing text is too short to assess.' };
+  if (NON_TECH_ROLE.test(title)) {
+    return { code: 'EXCLUDED_NON_TECH_ROLE', message: 'The title matches an explicitly excluded non-technology role.' };
   }
+  if (!TECH_ROLE.test(title)) {
+    return { code: 'TECH_ROLE_NOT_RECOGNIZED', message: 'The title does not match the supported technology-role list.' };
+  }
+  if (CLOSED_JOB.test(text)) {
+    return { code: 'APPLICATIONS_CLOSED', message: 'The listing indicates applications are closed.' };
+  }
+  return null;
+}
+
+function extractRuleBasedJob(detail) {
+  if (getRuleBasedJobRejection(detail)) return null;
+  const title = plain(detail.title);
 
   return {
     ...extractListingDetails(detail),
@@ -392,4 +411,9 @@ function enrichJobWithListingDetails(job, detail) {
   return merged;
 }
 
-module.exports = { extractRuleBasedJob, extractListingDetails, enrichJobWithListingDetails };
+module.exports = {
+  extractRuleBasedJob,
+  getRuleBasedJobRejection,
+  extractListingDetails,
+  enrichJobWithListingDetails,
+};

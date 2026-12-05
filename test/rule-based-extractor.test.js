@@ -65,3 +65,33 @@ test('stops metadata extraction before neighboring deadline and listing sections
   assert.equal(job.overview, 'Manage technology projects and coordinate technical teams.');
   assert.equal(job.qualification, 'Bachelor degree in Computer Science.');
 });
+
+test('recognizes data center infrastructure roles without admitting non-tech engineers', () => {
+  const details = {
+    url: 'https://jobs.example/job/data-center-engineer',
+    text: 'Operate and maintain data center infrastructure, monitor server systems, and support network reliability.',
+  };
+
+  assert.ok(extractRuleBasedJob({ ...details, title: 'Data center Engineer' }));
+  assert.ok(extractRuleBasedJob({ ...details, title: 'Data centre Engineer' }));
+  assert.equal(extractRuleBasedJob({ ...details, title: 'Electrical Engineer' }), null);
+});
+
+test('recognizes common platform and API roles while keeping ambiguous roles excluded', () => {
+  const details = {
+    url: 'https://jobs.example/job/technology-role',
+    text: 'Design, build, and maintain software systems, integrations, and data services for the organization.',
+  };
+  const technicalTitles = [
+    'ERPNext Developer & Implementation Specialist',
+    'Full-Stack Software, Web & App Developer',
+    'Senior API Engineer',
+    'Senior IT Officer',
+  ];
+
+  technicalTitles.forEach((title) => {
+    assert.ok(extractRuleBasedJob({ ...details, title }), `${title} should be recognized`);
+  });
+  assert.equal(extractRuleBasedJob({ ...details, title: 'Senior Business Analyst' }), null);
+  assert.equal(extractRuleBasedJob({ ...details, title: 'IT And Marketing Director' }), null);
+});

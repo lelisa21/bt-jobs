@@ -30,11 +30,11 @@ For the enabled job boards, detail fetching follows explicit cross-site source l
 
 The weighted classifier reads editable keywords from the Supabase `settings` row `classification_keywords`; source-specific `classification_threshold` can override its threshold. Extractor plugins validate completeness before routing. Jobs, internships, scholarships, hackathons, events, and open-source programs each use a category renderer.
 
-Use authenticated `POST /api/sources/:id/test` to fetch up to five listings and preview deterministic job extraction. This path does not create opportunities, update seen state, call AI, or send Telegram posts. Check a source preview before enabling it.
+Use authenticated `POST /api/sources/:id/test` to fetch up to five listings and preview deterministic job extraction. Results include the listed and resolved URLs, recursive source-resolution decisions, safe application-link candidates, and specific rejection codes. Contact details and URL query strings are omitted. A `no_candidate` resolution means no link matched the resolver rules; it does not prove the board is the original publisher. This path does not create opportunities, update seen state, call AI, or send Telegram posts. Check a source preview before enabling it.
 
 ## Telegram publishing
 
-Telegram is optional for collection. To publish, set `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHANNEL_ID`, and `POSTING_ENABLED=true`. Add the bot as a channel admin with permission to post. Start with a private test channel and a low `MAX_POSTS_PER_RUN`. Use `npm run check-channel` for a read-only permission check.
+Telegram is optional for collection. To publish, set `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHANNEL_ID`, and `POSTING_ENABLED=true`. Add the bot as a channel admin with permission to post. Start with a private test channel and a low `MAX_POSTS_PER_RUN`. This cap counts new opportunities per collection run. Each opportunity is enqueued for every matching channel, so delivery rows can be higher than the cap; the publisher still processes at most one delivery per scheduler tick. The saved admin setting is restored after restart. Use `npm run check-channel` for a read-only permission check.
 
 Set `TELEGRAM_DM_ENABLED=true` and `TELEGRAM_DM_CHAT_ID` only if private copies are wanted. `TELEGRAM_DM_CHAT_ID` must be the numeric ID of a private chat with the bot.
 

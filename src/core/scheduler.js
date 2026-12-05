@@ -10,6 +10,7 @@ const { getSupabaseClient, requireNoError } = require('../integrations/supabase'
 const { alertOwner } = require('../integrations/owner-alert');
 const queueStore = require('../storage/publish-queue-store');
 const publishWorker = require('../jobs/publish-worker');
+const { startLeaseRenewal } = require('./lease-renewer');
 
 let tickInFlight = null;
 let interval = null;
@@ -70,17 +71,26 @@ async function tick(trigger = 'tick') {
     const lockName = 'scheduler-tick';
     const lockAcquired = await seenStore.acquireAutomationLock(owner, lockName, TICK_LOCK_LEASE_SECONDS);
     if (!lockAcquired) return { skipped: true, reason: 'another scheduler tick holds the database lease', sources: [] };
+    const leaseRenewal = startLeaseRenewal({
+      renew: () => seenStore.acquireAutomationLock(owner, lockName, TICK_LOCK_LEASE_SECONDS),
+      leaseSeconds: TICK_LOCK_LEASE_SECONDS,
+      onLost: (error) => process.stderr.write(`[scheduler] tick lock renewal failed: ${error.message}\n`),
+    });
     const outcomes = [];
     try {
+      leaseRenewal.assertHeld();
       await opportunityStore.pruneRetained()
         .then((removed) => { if (removed) process.stdout.write(`[retention] removed ${removed} expired or over-limit job record(s).\n`); })
         .catch((error) => process.stderr.write(`[retention] job data cleanup failed: ${error.message}\n`));
+      leaseRenewal.assertHeld();
       if (await settingsStore.get('automation_enabled', true) === false) {
+        leaseRenewal.assertHeld();
         await heartbeat();
         return { skipped: true, reason: 'automation is paused', sources: [] };
       }
       const due = await sourceStore.listDue(new Date(), cfg.maxSourcesPerTick);
       for (const source of due) {
+        leaseRenewal.assertHeld();
         let stats;
         try {
           stats = await pipeline.runOnce(trigger, source);
@@ -92,6 +102,7 @@ async function tick(trigger = 'tick') {
           stats = { listed: 0, fetched: 0, errors: [error.message], posted: 0, rejected: 0, duplicates: 0, unchangedSources: 0 };
         }
 
+        leaseRenewal.assertHeld();
         const health = await sourceStore.recordRunResult(source.id, stats);
         outcomes.push({ source: source.name, status: health.source.status, stats });
         if (health.changed && ['degraded', 'down', 'healthy'].includes(health.source.status)) {
@@ -99,8 +110,10 @@ async function tick(trigger = 'tick') {
             ? `Source recovered: ${source.name}.`
             : `Source ${health.source.status}: ${source.name}. ${health.source.last_error || ''}`;
           await alertOwner(note);
+          leaseRenewal.assertHeld();
         }
       }
+      leaseRenewal.assertHeld();
       if (cfg.postingEnabled) {
         try {
           outcomes.push({ worker: await publishWorker.processOne() });
@@ -109,11 +122,15 @@ async function tick(trigger = 'tick') {
           await alertOwner(`Publish worker failed: ${error.message}`);
         }
       }
+      leaseRenewal.assertHeld();
       await heartbeat();
+      leaseRenewal.assertHeld();
       await alertIfMemoryHigh().catch((error) => process.stderr.write(`[memory] alert check failed: ${error.message}\n`));
+      leaseRenewal.assertHeld();
       await alertIfNoRecentPosts();
       return { skipped: false, sourceCount: outcomes.length, sources: outcomes };
     } finally {
+      await leaseRenewal.stop();
       await seenStore.releaseAutomationLock(owner, lockName);
     }
   })().finally(() => { tickInFlight = null; });
@@ -124,14 +141,19 @@ async function initialize() {
   await alertAfterLongGap();
   const persistedDryRun = await settingsStore.get('dry_run', cfg.dryRun);
   const persistedPosting = await settingsStore.get('posting_enabled', cfg.postingEnabled);
+  const persistedMaxPostsPerRun = await settingsStore.get('max_posts_per_run', cfg.maxPostsPerRun);
   const persistedAi = await settingsStore.get('ai_enabled', cfg.geminiEnabled);
   const persistedGeminiKey = await settingsStore.get('GEMINI_API_KEY', cfg.geminiKey);
   const persistedOpenRouterKey = await settingsStore.get('OPENROUTER_API_KEY', cfg.openRouterApiKey);
   const persistedGeminiModel = await settingsStore.get('GEMINI_MODEL', cfg.geminiModel);
   const persistedOpenRouterModel = await settingsStore.get('OPENROUTER_MODEL', cfg.openRouterModel);
   const persistedOpenRouterEnabled = await settingsStore.get('OPENROUTER_ENABLED', cfg.openRouterEnabled);
+  if (!Number.isInteger(persistedMaxPostsPerRun) || persistedMaxPostsPerRun < 1) {
+    throw new Error('max_posts_per_run must be a positive integer');
+  }
   cfg.dryRun = Boolean(persistedDryRun);
   cfg.postingEnabled = Boolean(persistedPosting) && !cfg.dryRun && Boolean(cfg.botToken);
+  cfg.maxPostsPerRun = persistedMaxPostsPerRun;
   cfg.geminiEnabled = Boolean(persistedAi);
   cfg.geminiKey = persistedGeminiKey || '';
   cfg.openRouterApiKey = persistedOpenRouterKey || '';

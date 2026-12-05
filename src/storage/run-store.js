@@ -32,6 +32,8 @@ async function finish(runId, stats, status) {
     listed: stats.listed || 0,
     fetched: stats.fetched || 0,
     new: stats.catalogued || 0,
+    queued: stats.queued || 0,
+    queued_posts: stats.queuedPosts || 0,
     rejected: stats.rejected || 0,
     duplicates: stats.duplicates || 0,
     published: stats.posted || 0,

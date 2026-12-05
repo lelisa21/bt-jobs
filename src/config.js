@@ -2,6 +2,7 @@ require('dotenv').config();
 const path = require('path');
 
 const num = (v, d) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : d; };
+const positiveInteger = (v, d) => { const n = Number(v); return Number.isInteger(n) && n > 0 ? n : d; };
 const bool = (v) => String(v).toLowerCase() === 'true';
 const root = path.join(__dirname, '..');
 const dryRun = bool(process.env.DRY_RUN);
@@ -54,7 +55,7 @@ const cfg = {
   port: num(process.env.PORT, 3000),
   host: process.env.HOST || '0.0.0.0',
   sourcesFile: path.resolve(root, process.env.SOURCES_FILE || './sources.json'),
-  maxPostsPerRun: num(process.env.MAX_POSTS_PER_RUN, 5),
+  maxPostsPerRun: positiveInteger(process.env.MAX_POSTS_PER_RUN, 5),
   maxLinksPerSource: num(process.env.MAX_LINKS_PER_SOURCE, 25),
   maxAiJobsPerRun: num(process.env.MAX_AI_JOBS_PER_RUN, 5),
   maxAiCallsPerRun: num(process.env.MAX_AI_CALLS_PER_RUN, 10),

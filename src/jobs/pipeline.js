@@ -19,6 +19,7 @@ const queueStore = require('../storage/publish-queue-store');
 const settingsStore = require('../storage/settings-store');
 const { classifyOpportunity } = require('../classify/classifier');
 const { getExtractor } = require('../extractors');
+const { startLeaseRenewal } = require('../core/lease-renewer');
 
 const RUN_LOCK_LEASE_SECONDS = 600;
 
@@ -242,6 +243,7 @@ async function processItem(src, item, stats, preparedDetail = null, runId = null
         if (queueResult.enqueued) {
           await opportunityStore.updateStatus(opportunityId, 'queued');
           stats.queued = (stats.queued || 0) + queueResult.enqueued;
+          stats.queuedPosts = (stats.queuedPosts || 0) + 1;
         } else {
           await opportunityStore.updateStatus(opportunityId, 'discovered', { reject_reason: queueResult.reason });
           stats.warnings.push(`${job.title}: ${queueResult.reason}`);
@@ -289,10 +291,11 @@ async function processItem(src, item, stats, preparedDetail = null, runId = null
   return candidate;
 }
 
-async function collectTodayCandidates(sources, stats, runId = null) {
+async function collectTodayCandidates(sources, stats, runId = null, assertLease = () => {}) {
   const candidates = [];
   const today = localDateKey(new Date(), cfg.jobTimeZone);
   for (const src of sources) {
+    assertLease();
     let items;
     try {
       items = await listItems(src);
@@ -301,6 +304,7 @@ async function collectTodayCandidates(sources, stats, runId = null) {
       if (runId) await runStore.event(runId, { level: 'error', code: 'SOURCE_LIST_FAILED', message: `${src.name}: ${err.message}` });
       continue;
     }
+    assertLease();
 
     if (items.unchanged) {
       stats.unchangedSources = (stats.unchangedSources || 0) + 1;
@@ -335,6 +339,7 @@ async function collectTodayCandidates(sources, stats, runId = null) {
       .slice(0, Math.min(30, Number(src.max_items_per_run || src.maxItemsPerRun || cfg.maxLinksPerSource)));
 
     for (const item of fresh) {
+      assertLease();
       try {
         const canonicalUrl = canonicalizeUrl(item.url) || item.url;
         const freshnessHours = Number(src.freshness_hours || src.freshnessHours || cfg.freshnessHours);
@@ -358,6 +363,7 @@ async function collectTodayCandidates(sources, stats, runId = null) {
           await store.mark(uKey, { status: 'candidate-discovered', title: item.title, sourceUrl: item.url, firstSeenAt });
         }
         const detail = await fetchDetail(src, item);
+        assertLease();
         stats.fetched++;
         const rawPublishedAt = detail.publishedAt || item.publishedAt || extractPublicationValue(detail.text);
         const published = parsePublicationDate(rawPublishedAt, cfg.jobTimeZone);
@@ -392,6 +398,22 @@ async function collectTodayCandidates(sources, stats, runId = null) {
   return candidates;
 }
 
+async function processCandidates(candidates, stats, runId = null, processCandidate = processItem, assertLease = () => {}) {
+  for (const candidate of candidates) {
+    assertLease();
+    if (cfg.postingEnabled && stats.queuedPosts >= cfg.maxPostsPerRun) break;
+    try {
+      await processCandidate(candidate.src, candidate.item, stats, candidate.detail, runId);
+    } catch (err) {
+      stats.errors.push(`${candidate.src.name}: ${candidate.item.url}: ${err.message}`);
+      if (runId) await runStore.event(runId, { level: err.ambiguous ? 'warn' : 'error', code: err.ambiguous ? 'AMBIGUOUS_TELEGRAM_SEND' : 'CANDIDATE_FAILED', message: `${candidate.src.name}: ${err.message}`, opportunityId: err.opportunityId || null, data: { url: candidate.item.url } });
+    }
+    assertLease();
+    await sleep(800);
+    if (stats.candidatesChecked >= cfg.maxRuleCandidatesPerRun) break;
+  }
+}
+
 async function runOnce(trigger = 'schedule', selectedSource = null) {
   if (running) return { skipped: true, reason: 'a run is already in progress' };
   running = true;
@@ -411,6 +433,7 @@ async function runOnce(trigger = 'schedule', selectedSource = null) {
     catalogued: 0,
     posted: 0,
     queued: 0,
+    queuedPosts: 0,
     dmPosted: 0,
     rejected: 0,
     duplicates: 0,
@@ -428,6 +451,7 @@ async function runOnce(trigger = 'schedule', selectedSource = null) {
   const lockName = selectedSource && selectedSource.id ? `source:${selectedSource.id}` : 'job-automation';
   let lockAcquired = false;
   let runId = null;
+  let leaseRenewal = null;
   try {
     if (!cfg.dryRun) {
       lockAcquired = await store.acquireAutomationLock(lockOwner, lockName, RUN_LOCK_LEASE_SECONDS);
@@ -436,7 +460,14 @@ async function runOnce(trigger = 'schedule', selectedSource = null) {
         stats.reason = 'another automation run holds the Supabase lease';
         return stats;
       }
+      leaseRenewal = startLeaseRenewal({
+        renew: () => store.acquireAutomationLock(lockOwner, lockName, RUN_LOCK_LEASE_SECONDS),
+        leaseSeconds: RUN_LOCK_LEASE_SECONDS,
+        onLost: (error) => process.stderr.write(`[pipeline] ${lockName} lock renewal failed: ${error.message}\n`),
+      });
     }
+    const assertLease = () => { if (leaseRenewal) leaseRenewal.assertHeld(); };
+    assertLease();
 
     const sources = selectedSource
       ? [sourceStore.toSource(selectedSource)]
@@ -461,21 +492,14 @@ async function runOnce(trigger = 'schedule', selectedSource = null) {
       log(`private Telegram chat verified (${dmChat.type})`);
     }
 
-    const candidates = await collectTodayCandidates(sources, stats, runId);
-    for (const candidate of candidates) {
-      if (stats.posted >= cfg.maxPostsPerRun) break;
-      try {
-        await processItem(candidate.src, candidate.item, stats, candidate.detail, runId);
-      } catch (err) {
-        stats.errors.push(`${candidate.src.name}: ${candidate.item.url}: ${err.message}`);
-        if (runId) await runStore.event(runId, { level: err.ambiguous ? 'warn' : 'error', code: err.ambiguous ? 'AMBIGUOUS_TELEGRAM_SEND' : 'CANDIDATE_FAILED', message: `${candidate.src.name}: ${err.message}`, opportunityId: err.opportunityId || null, data: { url: candidate.item.url } });
-      }
-      await sleep(800);
-      if (stats.candidatesChecked >= cfg.maxRuleCandidatesPerRun) break;
-    }
+    const candidates = await collectTodayCandidates(sources, stats, runId, assertLease);
+    assertLease();
+    await processCandidates(candidates, stats, runId, processItem, assertLease);
+    assertLease();
   } catch (err) {
     stats.errors.push(err.message);
   } finally {
+    if (leaseRenewal) await leaseRenewal.stop();
     if (lockAcquired) {
       try {
         await store.releaseAutomationLock(lockOwner, lockName);
@@ -500,10 +524,10 @@ async function runOnce(trigger = 'schedule', selectedSource = null) {
     running = false;
     stats.finished = new Date().toISOString();
     lastRun = stats;
-    log(`run done: listed=${stats.listed} fresh=${stats.freshCandidates} posted=${stats.posted} rejected=${stats.rejected} dup=${stats.duplicates} unchanged-sources=${stats.unchangedSources} errors=${stats.errors.length}`);
+    log(`run done: listed=${stats.listed} fresh=${stats.freshCandidates} queued=${stats.queued} rejected=${stats.rejected} dup=${stats.duplicates} unchanged-sources=${stats.unchangedSources} errors=${stats.errors.length}`);
     stats.errors.forEach((e) => log('  error:', e));
   }
   return stats;
 }
 
-module.exports = { runOnce, collectTodayCandidates, processItem, getLastRun: () => lastRun, isRunning: () => running };
+module.exports = { runOnce, collectTodayCandidates, processItem, processCandidates, getLastRun: () => lastRun, isRunning: () => running };

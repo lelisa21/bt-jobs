@@ -776,6 +776,7 @@ function findStructuredOpportunity($, pageUrl) {
 }
 
 async function fetchDetail(source, item, options = {}) {
+  const traceOriginalSource = options.traceOriginalSource === true;
   // Telegram posts (and feeds without a reachable page) already carry their text.
   if (source.type === 'telegram') {
     return {
@@ -785,6 +786,7 @@ async function fetchDetail(source, item, options = {}) {
       text: item.text,
       candidates: item.candidates || [],
       publishedAt: item.publishedAt || null,
+      ...(traceOriginalSource ? { sourceResolution: { status: 'not_applicable', steps: [] } } : {}),
     };
   }
   if (source.type === 'api' && item.text) {
@@ -795,6 +797,7 @@ async function fetchDetail(source, item, options = {}) {
       text: item.text,
       candidates: item.candidates || [],
       publishedAt: item.publishedAt || null,
+      ...(traceOriginalSource ? { sourceResolution: { status: 'not_applicable', steps: [] } } : {}),
     };
   }
   let html;
@@ -819,6 +822,7 @@ async function fetchDetail(source, item, options = {}) {
         text: item.text,
         candidates: [],
         publishedAt: item.publishedAt || extractPublicationValue(item.text),
+        ...(traceOriginalSource ? { sourceResolution: { status: 'not_evaluated', steps: [] } } : {}),
       };
     }
     throw err;
@@ -872,9 +876,23 @@ async function fetchDetail(source, item, options = {}) {
   visited.add(normalizedUrl(pageUrl));
   const originalResolutionEnabled = source.resolve_original_source !== false &&
     !(source.config && source.config.resolve_original_source === false);
-  if (originalResolutionEnabled && (options.depth || 0) < MAX_ORIGINAL_SOURCE_HOPS) {
+  let sourceResolution = null;
+  const depth = options.depth || 0;
+  if (!originalResolutionEnabled) {
+    sourceResolution = { status: 'disabled', steps: [{ fromUrl: pageUrl, outcome: 'disabled' }] };
+  } else if (depth >= MAX_ORIGINAL_SOURCE_HOPS) {
+    sourceResolution = { status: 'hop_limit', steps: [{ fromUrl: pageUrl, outcome: 'hop_limit' }] };
+  } else {
     const original = findOriginalListingUrl($full, pageUrl, jobPosting && jobPosting.url);
-    if (original && !visited.has(normalizedUrl(original.url))) {
+    if (!original) {
+      sourceResolution = { status: 'no_candidate', steps: [{ fromUrl: pageUrl, outcome: 'no_candidate' }] };
+    } else if (visited.has(normalizedUrl(original.url))) {
+      sourceResolution = {
+        status: 'cycle',
+        steps: [{ fromUrl: pageUrl, candidateUrl: original.url, label: original.label, outcome: 'cycle' }],
+      };
+    } else {
+      const step = { fromUrl: pageUrl, candidateUrl: original.url, label: original.label };
       try {
         const originSource = {
           ...source,
@@ -892,10 +910,27 @@ async function fetchDetail(source, item, options = {}) {
           return {
             ...resolved,
             publishedAt: resolved.publishedAt || publishedAt || null,
+            ...(traceOriginalSource ? {
+              sourceResolution: {
+                status: 'resolved',
+                steps: [
+                  { ...step, outcome: 'followed' },
+                  ...(resolved.sourceResolution && resolved.sourceResolution.steps || []),
+                ],
+              },
+            } : {}),
           };
         }
+        sourceResolution = {
+          status: 'title_mismatch',
+          steps: [{ ...step, outcome: 'title_mismatch', resolvedUrl: resolved.url }],
+        };
       } catch (error) {
         process.stderr.write(`[sources] original listing lookup failed for ${original.url}: ${error.message}\n`);
+        sourceResolution = {
+          status: 'lookup_failed',
+          steps: [{ ...step, outcome: 'lookup_failed' }],
+        };
       }
     }
   }
@@ -917,6 +952,7 @@ async function fetchDetail(source, item, options = {}) {
     jobPosting,
     structuredData,
     publishedAt: publishedAt || null,
+    ...(traceOriginalSource ? { sourceResolution } : {}),
   };
 }
 

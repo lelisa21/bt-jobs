@@ -1,19 +1,103 @@
 const { listItems, fetchDetail } = require('./scraper');
-const { extractRuleBasedJob } = require('../jobs/rule-based-extractor');
+const {
+  extractRuleBasedJob,
+  getRuleBasedJobRejection,
+} = require('../jobs/rule-based-extractor');
 
-async function testSource(source, maxItems = 5) {
-  const items = await listItems({ ...source, respect_robots: source.respect_robots !== false });
+function safeText(value, maxLength = 160) {
+  return String(value || '')
+    .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[email omitted]')
+    .replace(/[A-Z0-9._%+-]+\s*(?:\[at\]|\(at\)|\s+at\s+)\s*[A-Z0-9.-]+\s*(?:\[dot\]|\(dot\)|\s+dot\s+)\s*[A-Z]{2,}/gi, '[email omitted]')
+    .replace(/\+?\d[\d\s().-]{6,}\d/g, '[phone omitted]')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLength);
+}
+
+function safeUrl(value) {
+  try {
+    const url = new URL(value);
+    if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) return null;
+    url.search = '';
+    url.hash = '';
+    let path = url.pathname;
+    try { path = decodeURIComponent(path); } catch {}
+    path = path
+      .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, '[email omitted]')
+      .replace(/\+?\d[\d\s().-]{6,}\d/g, '[phone omitted]');
+    url.pathname = path;
+    return url.href;
+  } catch {
+    return null;
+  }
+}
+
+function safeCandidate(candidate) {
+  const match = String(candidate || '').match(/^\s*(.*?)\s*->\s*(https?:\/\/\S+)\s*$/i);
+  if (!match) return null;
+  const urlValue = safeUrl(match[2].replace(/[),.;\]]+$/, ''));
+  if (!urlValue) return null;
+  const url = new URL(urlValue);
+  return {
+    label: safeText(match[1].replace(/^["']|["']$/g, '')) || 'Link',
+    host: url.host,
+    path: url.pathname,
+    url: url.href,
+  };
+}
+
+function safeSourceResolution(resolution) {
+  if (!resolution) return { status: 'not_reported', steps: [] };
+  return {
+    status: safeText(resolution.status, 40) || 'not_reported',
+    steps: (resolution.steps || []).map((step) => ({
+      fromUrl: safeUrl(step.fromUrl),
+      candidateUrl: safeUrl(step.candidateUrl),
+      resolvedUrl: safeUrl(step.resolvedUrl),
+      label: safeText(step.label),
+      outcome: safeText(step.outcome, 40),
+    })),
+  };
+}
+
+function safeApplyPreview(apply = {}) {
+  return {
+    method: safeText(apply.method, 40) || 'platform_only',
+    url: safeUrl(apply.url),
+    hasEmail: Array.isArray(apply.emails) && apply.emails.length > 0,
+    hasPhone: Array.isArray(apply.phones) && apply.phones.length > 0,
+    emailSubjectPresent: Boolean(apply.email_subject),
+    resolvedFrom: safeText(apply.resolved_from),
+  };
+}
+
+async function testSource(source, maxItems = 5, dependencies = {}) {
+  const getItems = dependencies.listItems || listItems;
+  const getDetail = dependencies.fetchDetail || fetchDetail;
+  const items = await getItems({ ...source, respect_robots: source.respect_robots !== false });
   if (items.unchanged) return { unchanged: true, listed: 0, previews: [] };
   const previews = [];
   for (const item of items.slice(0, Math.max(1, Math.min(Number(maxItems) || 5, 10)))) {
-    const detail = await fetchDetail(source, item);
-    const job = extractRuleBasedJob(detail);
+    const detail = await getDetail(source, item, { traceOriginalSource: true });
+    const rejection = getRuleBasedJobRejection(detail);
+    const job = rejection ? null : extractRuleBasedJob(detail);
     previews.push({
-      url: detail.url,
-      title: detail.title,
+      listedUrl: safeUrl(item.url),
+      url: safeUrl(detail.url),
+      source: safeText(detail.source || source.name),
+      sourceResolution: safeSourceResolution(detail.sourceResolution),
+      candidates: (detail.candidates || []).map(safeCandidate).filter(Boolean),
+      title: safeText(detail.title),
       extracted: Boolean(job),
-      rejectionReason: job ? null : 'The deterministic job extractor did not recognize a complete technology job.',
-      preview: job ? { title: job.title, company: job.company, location: job.location, deadline: job.deadline, apply: job.apply } : null,
+      rejectionCode: rejection ? rejection.code : null,
+      rejectionReason: rejection ? rejection.message : null,
+      preview: job ? {
+        title: safeText(job.title),
+        company: safeText(job.company),
+        location: safeText(job.location),
+        deadline: safeText(job.deadline),
+        apply: safeApplyPreview(job.apply),
+      } : null,
     });
   }
   return { unchanged: false, listed: items.length, previews };
