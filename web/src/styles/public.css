@@ -1,0 +1,241 @@
+.public-site {
+  min-height: 100vh;
+  background: #f6f8fb;
+}
+
+.public-header {
+  height: 68px;
+  background: #fff;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 max(1.3rem, calc((100vw - 1150px) / 2));
+}
+
+.public-header nav {
+  display: flex;
+  gap: 1.2rem;
+  font-size: .82rem;
+}
+
+.public-header .brand {
+  font-size: .95rem;
+}
+
+.public-main {
+  max-width: 1150px;
+  margin: auto;
+  padding: 0 1rem 4rem;
+}
+
+.public-hero {
+  padding: 4.6rem 0 2.2rem;
+}
+
+.public-hero .eyebrow {
+  color: #3265cc;
+}
+
+.public-hero h1 {
+  font-size: clamp(2.6rem, 6vw, 4.35rem);
+  max-width: 800px;
+  line-height: 1.06;
+}
+
+.public-hero > p:not(.eyebrow) {
+  font-size: 1.08rem;
+  color: #5e6d83;
+  max-width: 650px;
+  line-height: 1.65;
+}
+
+.public-hero small {
+  color: #7d8a9c;
+}
+
+.public-search {
+  display: grid;
+  grid-template-columns: 2fr 1.2fr 1fr auto;
+  align-items: end;
+  gap: .75rem;
+  padding: 1rem;
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  box-shadow: 0 8px 24px #20334c0b;
+}
+
+.public-search label {
+  display: grid;
+  gap: .35rem;
+  font-size: .74rem;
+  font-weight: 700;
+  color: #526078;
+}
+
+.public-title {
+  display: flex;
+  justify-content: space-between;
+  align-items: end;
+  margin: 3rem 0 1rem;
+}
+
+.public-title h2 {
+  font-size: 1.6rem;
+  margin: 0;
+}
+
+.public-title > span {
+  font-size: .8rem;
+  color: var(--muted);
+}
+
+.public-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 1rem;
+}
+
+.public-card {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  padding: 1.15rem;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  min-height: 255px;
+  box-shadow: 0 6px 20px #20334c08;
+}
+
+.public-card h3 {
+  margin: .25rem 0 .4rem;
+}
+
+.public-card .opp-heading {
+  width: 100%;
+  justify-content: space-between;
+}
+
+.public-card .job-company {
+  font-size: .78rem;
+  font-weight: 700;
+  color: #58677e;
+  margin: 1rem 0 .3rem;
+}
+
+.public-card .muted {
+  font-size: .8rem;
+  margin-bottom: .7rem;
+}
+
+.public-card .clamp {
+  font-size: .83rem;
+  line-height: 1.5;
+  color: #57667b;
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.title-button {
+  font: 700 1.04rem Manrope, sans-serif;
+  text-align: left;
+  color: var(--ink);
+}
+
+.text-link {
+  margin-top: auto;
+  padding-top: .6rem;
+}
+
+.pagination {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: .9rem;
+  padding: 1.4rem;
+  color: var(--muted);
+  font-size: .8rem;
+}
+
+.public-footer {
+  border-top: 1px solid var(--line);
+  padding: 1.2rem max(1.3rem, calc((100vw - 1150px) / 2));
+  display: flex;
+  justify-content: space-between;
+  color: #758197;
+  font-size: .78rem;
+  background: white;
+}
+
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: #101a2d77;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  z-index: 20;
+}
+
+.modal {
+  width: min(650px, 100%);
+  max-height: 90vh;
+  overflow: auto;
+  position: relative;
+}
+
+.modal h2 {
+  font-size: 1.7rem;
+  margin: .8rem 2rem .4rem 0;
+}
+
+.modal-close {
+  position: absolute;
+  right: 1rem;
+  top: 1rem;
+  border: 0;
+  background: #f0f3f8;
+  border-radius: 50%;
+  width: 34px;
+  height: 34px;
+  font-size: 1.25rem;
+}
+
+.modal ul {
+  padding-left: 1.2rem;
+}
+
+.modal li {
+  margin: .35rem 0;
+}
+
+.modal h3 {
+  margin: 1.4rem 0 .4rem;
+}
+
+.modal p {
+  line-height: 1.6;
+}
+
+.modal .primary {
+  margin: .4rem 0;
+}
+
+.notice + .editor-grid {
+  margin-top: 1rem;
+}
+
+details summary {
+  cursor: pointer;
+  color: var(--blue);
+}
+
+details pre {
+  white-space: pre-wrap;
+  max-width: 350px;
+  font-size: .7rem;
+}
