@@ -151,9 +151,7 @@ export function PublicPortal() {
                   <span className="badge">
                     {titleCase(r.category)}
                   </span>
-                  <small>
-                    {new Date(r.first_seen_at).toLocaleDateString()}
-                  </small>
+                  <small>{listingDateLabel(r)}</small>
                 </div>
                 <p className="job-company">
                   {r.data?.company ||
@@ -239,57 +237,218 @@ export function PublicPortal() {
             >
               ×
             </button>
-            <span className="badge">
-              {titleCase(selected.category)}
-            </span>
-            <h2>{selected.data?.title}</h2>
-            <p className="muted">
-              {selected.data?.company ||
-                selected.data?.organisation ||
-                selected.data?.provider}{' '}
-              · {selected.data?.location}
-            </p>
-            <p>{selected.data?.overview}</p>
-            {selected.data?.requirements?.length > 0 && (
-              <>
-                <h3>Requirements</h3>
-                <ul>
-                  {selected.data.requirements.map(
-                    (v: string, i: number) => (
-                      <li key={i}>{v}</li>
-                    )
-                  )}
-                </ul>
-              </>
+            {selected.category === 'job' ? (
+              <JobDetails opportunity={selected} />
+            ) : (
+              <GenericDetails opportunity={selected} />
             )}
-            <h3>How to apply</h3>
-            <p>
-              {selected.apply?.instructions ||
-                selected.data?.apply?.instructions ||
-                'Open the original listing for application details.'}
-            </p>
-            {selected.apply?.url && (
-              <a
-                className="primary button-link"
-                href={safeWebUrl(selected.apply.url)}
-                target="_blank"
-                rel="noreferrer"
-              >
-                Apply now ↗
-              </a>
-            )}
-            <p>
-              <a
-                href={safeWebUrl(selected.source_url)}
-                target="_blank"
-                rel="noreferrer"
-              >
-                Original listing ↗
-              </a>
-            </p>
           </section>
         </div>
       )}
     </div>
   );
+}
+
+function listingDateLabel(row: any) {
+  const publishedAt =
+    row.published_at_source || row.data?.posted_at || row.data?.published_at;
+  const value = publishedAt || row.first_seen_at;
+  const date = value ? new Date(value) : null;
+  if (!date || !Number.isFinite(date.getTime())) return 'Date unavailable';
+  return `${publishedAt ? 'Posted' : 'Collected'} ${date.toLocaleDateString()}`;
+}
+
+function JobDetails({ opportunity }: { opportunity: any }) {
+  const data = opportunity.data || {};
+  const apply = opportunity.apply || data.apply || {};
+  const originalUrl = safeWebUrl(opportunity.source_url);
+  const applicationUrl = safeWebUrl(apply.url);
+  const emails = (Array.isArray(apply.emails) ? apply.emails : [])
+    .filter((value: unknown): value is string =>
+      typeof value === 'string' &&
+      /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value.trim())
+    )
+    .map((email: string) => email.trim());
+  const email = emails[0];
+  const title = displayValue(data.title, 'Job opportunity');
+  const emailSubject =
+    displayValue(apply.emailSubject || apply.email_subject, `Application for ${title}`);
+  const responsibilities = displayList(data.responsibilities);
+  const extraRequirements = Array.isArray(data.extra_sections)
+    ? data.extra_sections.flatMap((section: any) =>
+        displayList(section?.items).map((item) =>
+          section?.heading ? `${section.heading}: ${item}` : item
+        )
+      )
+    : [];
+  const requirements = [...displayList(data.requirements), ...extraRequirements];
+  const hashtags = Array.isArray(data.hashtags)
+    ? data.hashtags
+        .map((value: unknown) =>
+          `#${String(value).replace(/^#+/, '').replace(/[^A-Za-z0-9]/g, '')}`
+        )
+        .filter((value: string) => value.length > 1)
+    : [];
+  const applyUrl = email
+    ? `mailto:${email}?subject=${encodeURIComponent(emailSubject)}`
+    : applicationUrl || originalUrl;
+
+  return (
+    <div className="job-detail">
+      <span className="badge">{titleCase(opportunity.category)}</span>
+      <h2>💼 {title}</h2>
+      <dl className="job-detail-meta">
+        <JobField label="🏢 Company" value={data.company || data.organisation} />
+        <JobField label="📍 Location" value={data.location || 'Addis Ababa'} />
+        <JobField label="💼 Job Type" value={data.job_type || 'Full-time'} />
+        <JobField label="🎓 Qualification" value={data.qualification} />
+        <JobField label="🧑‍💻 Experience" value={data.experience} />
+        <JobField label="👥 Vacancies" value={data.vacancies} />
+        <JobField label="📅 Deadline" value={data.deadline || 'ASAP'} />
+      </dl>
+
+      <section className="job-detail-section">
+        <h3>Job Overview</h3>
+        <p>{displayValue(data.overview, 'See the original listing for role details.')}</p>
+      </section>
+      <JobListSection title="Key Responsibilities" items={responsibilities} />
+      <JobListSection title="Requirements" items={requirements} />
+
+      <section className="job-detail-section">
+        <h3>How to Apply</h3>
+        {email ? (
+          <>
+            <p>Send your updated CV, cover letter, and educational credentials to:</p>
+            <p>
+              📧{' '}
+              <a href={`mailto:${email}?subject=${encodeURIComponent(emailSubject)}`}>
+                {email}
+              </a>
+            </p>
+            <p><b>Email Subject:</b> {emailSubject}</p>
+          </>
+        ) : applyUrl ? (
+          <p>Apply 👉 <a href={applyUrl} target="_blank" rel="noreferrer">Here</a></p>
+        ) : (
+          <p>Open the original listing for application instructions.</p>
+        )}
+        {apply.instructions && <p>{apply.instructions}</p>}
+      </section>
+
+      <div className="job-detail-actions">
+        {originalUrl && (
+          <a className="secondary button-link" href={originalUrl} target="_blank" rel="noreferrer">
+            View Details ↗
+          </a>
+        )}
+        {applyUrl && (
+          <a className="primary button-link" href={applyUrl} target="_blank" rel="noreferrer">
+            {email ? 'Email to Apply ↗' : 'Apply Here ↗'}
+          </a>
+        )}
+      </div>
+
+      <footer className="job-detail-footer">
+        <p>
+          Follow <a href="https://t.me/BikatTech" target="_blank" rel="noreferrer">@BikatTech</a>
+          {' '}for more technology jobs, internships, hackathons, and opportunities.
+        </p>
+        <p>#BikatTech {hashtags.join(' ') || '#TechnologyOpportunities'}</p>
+      </footer>
+    </div>
+  );
+}
+
+function JobField({ label, value }: { label: string; value: unknown }) {
+  return (
+    <div className="job-detail-field">
+      <dt>{label}</dt>
+      <dd>{displayValue(value)}</dd>
+    </div>
+  );
+}
+
+function JobListSection({ title, items }: { title: string; items: string[] }) {
+  return (
+    <section className="job-detail-section">
+      <h3>{title}</h3>
+      {items.length ? (
+        <ul className="job-detail-list">
+          {items.map((item, index) => <li key={`${title}-${index}`}>{item}</li>)}
+        </ul>
+      ) : (
+        <p className="muted">Not specified by the source.</p>
+      )}
+    </section>
+  );
+}
+
+function GenericDetails({ opportunity }: { opportunity: any }) {
+  return (
+    <>
+      <span className="badge">{titleCase(opportunity.category)}</span>
+      <h2>{opportunity.data?.title}</h2>
+      <p className="muted">
+        {opportunity.data?.company ||
+          opportunity.data?.organisation ||
+          opportunity.data?.provider}{' '}
+        · {opportunity.data?.location}
+      </p>
+      <p>{opportunity.data?.overview}</p>
+      {displayList(opportunity.data?.requirements).length > 0 && (
+        <>
+          <h3>Requirements</h3>
+          <ul>
+            {displayList(opportunity.data?.requirements).map((value, index) => (
+              <li key={index}>{value}</li>
+            ))}
+          </ul>
+        </>
+      )}
+      <h3>How to apply</h3>
+      <p>
+        {opportunity.apply?.instructions ||
+          opportunity.data?.apply?.instructions ||
+          'Open the original listing for application details.'}
+      </p>
+      {safeWebUrl(opportunity.apply?.url) && (
+        <a
+          className="primary button-link"
+          href={safeWebUrl(opportunity.apply?.url)}
+          target="_blank"
+          rel="noreferrer"
+        >
+          Apply now ↗
+        </a>
+      )}
+      {safeWebUrl(opportunity.source_url) && (
+        <p>
+          <a
+            href={safeWebUrl(opportunity.source_url)}
+            target="_blank"
+            rel="noreferrer"
+          >
+            Original listing ↗
+          </a>
+        </p>
+      )}
+    </>
+  );
+}
+
+function displayValue(value: unknown, fallback = 'Not specified'): string {
+  return typeof value === 'string' || typeof value === 'number'
+    ? String(value).trim() || fallback
+    : fallback;
+}
+
+function displayList(value: unknown): string[] {
+  const values = Array.isArray(value)
+    ? value
+    : typeof value === 'string'
+    ? value.split(/\r?\n/)
+    : [];
+  return values
+    .map((item) => String(item).replace(/^\s*[-*•]\s*/, '').trim())
+    .filter(Boolean);
 }

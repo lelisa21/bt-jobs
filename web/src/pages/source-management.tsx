@@ -305,7 +305,7 @@ export function SourceEditor() {
                 value={form.type}
                 onChange={(e) => setForm({ ...form, type: e.target.value })}
               >
-                {['html', 'rss', 'api', 'sitemap', 'telegram'].map((t) => (
+                {['html', 'rss', 'api', 'sitemap', 'telegram', 'afriwork'].map((t) => (
                   <option key={t}>{t}</option>
                 ))}
               </select>

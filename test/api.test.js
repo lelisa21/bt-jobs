@@ -38,6 +38,16 @@ test('protected API rejects missing sessions and enforces CSRF for mutations',as
   assert.equal(withCsrf.status,201);
 });
 
+test('source API accepts the Afriwork adapter type',async()=>{
+  const f=fixture();
+  const result=await request(f.app).post('/api/sources')
+    .set('Cookie',cookie(f.token))
+    .set('x-csrf-token',f.csrf)
+    .send({name:'Afriwork',type:'afriwork',url:'https://afriworket.com/jobs',enabled:true});
+  assert.equal(result.status,201);
+  assert.equal(result.body.type,'afriwork');
+});
+
 test('viewer sessions cannot perform admin mutations',async()=>{
   const f=fixture('viewer');
   const result=await request(f.app).post('/api/automation/pause').set('Cookie',cookie(f.token)).set('x-csrf-token',f.csrf);

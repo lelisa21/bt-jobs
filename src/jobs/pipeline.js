@@ -9,7 +9,6 @@ const { handleScrapedJob } = require('./scraped-job-handler');
 const defaultAiEnhancer = require('./ai-enhancer');
 const aiBudgetStore = require('../storage/ai-budget-store');
 const { buildOpportunityPost } = require('../presentation/telegram-post');
-const { checkChannelAdmin, checkDirectChat } = require('../integrations/telegram');
 const catalog = require('../storage/job-catalog-store');
 const { createJobRecord } = require('./job-record');
 const { extractPublicationValue, localDateKey, parsePublicationDate } = require('../sources/publication-date');
@@ -60,7 +59,6 @@ async function saveOpportunityState({ url, title, status, reason = null, rejectC
 
 let running = false;
 let lastRun = null;
-let channelVerified = false;
 
 async function processItem(src, item, stats, preparedDetail = null, runId = null, options = {}) {
   const intakeCanonicalUrl = canonicalizeUrl(item.url) || item.url;
@@ -556,20 +554,6 @@ async function runOnce(trigger = 'schedule', selectedSource = null) {
     if (!cfg.dryRun) {
       runId = await runStore.start(trigger, { sources: sources.map(({ name, url }) => ({ name, url })) }, selectedSource && selectedSource.id || null);
       await runStore.event(runId, { code: 'RUN_STARTED', message: `Automation run started: ${trigger}`, data: { sourceCount: sources.length } });
-    }
-
-    if (cfg.postingEnabled && !channelVerified) {
-      const channel = await checkChannelAdmin();
-      if (channel.chat.username && `@${channel.chat.username}`.toLowerCase() !== cfg.channelHandle.toLowerCase()) {
-        throw new Error(`CHANNEL_HANDLE ${cfg.channelHandle} does not match the configured channel @${channel.chat.username}`);
-      }
-      channelVerified = true;
-      log(`channel verified: ${channel.chat.title || cfg.channelId} (bot @${channel.bot.username || channel.bot.id})`);
-    }
-
-    if (cfg.postingEnabled && cfg.telegramDmEnabled) {
-      const dmChat = await checkDirectChat();
-      log(`private Telegram chat verified (${dmChat.type})`);
     }
 
     const candidates = await collectTodayCandidates(sources, stats, runId, assertLease);

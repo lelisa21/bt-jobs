@@ -20,6 +20,7 @@
     "migrate": "node scripts/migrate.js",
     "migrate-opportunities": "node scripts/migrate-opportunities.js",
     "sync:sources": "node scripts/sync-source-config.js",
+    "purge:ethiotechjobs": "node scripts/purge-ethiotechjobs.js",
     "verify:ai-config": "node scripts/verify-ai-config.js",
     "load:500": "node scripts/load-test-500.js"
   },

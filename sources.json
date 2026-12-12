@@ -32,21 +32,6 @@
     "config": { "attribution": "EthioJobs public listing/detail pages; robots.txt permits public job routes. Only explicitly dated current-day technology jobs are eligible." }
   },
   {
-    "name": "ethiotechjobs",
-    "type": "html",
-    "url": "https://ethiotechjobs.com/",
-    "linkSelector": "a[href*='/jobs/']",
-    "linkPattern": "^/jobs/[^/?]+$",
-    "categories": ["job", "internship"],
-    "resolve_original_source": true,
-    "interval_minutes": 60,
-    "max_items_per_run": 25,
-    "freshness_hours": 72,
-    "respect_robots": true,
-    "enabled": false,
-    "config": { "attribution": "Disabled: outside the source set requested by the owner; retain as a named disabled row so source sync does not leave it active." }
-  },
-  {
     "name": "hahujobs",
     "type": "html",
     "url": "https://www.hahu.jobs/jobs?min_yoe=0&sid=iL3qCg1STtXlr8fc_edq3&page=1",
