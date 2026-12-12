@@ -4,7 +4,8 @@ const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 const cheerio = require('cheerio');
-const { getResponse, robotsAllowed, resolveApplicationCandidates, candidatesFrom, listApi, listSitemap, listItems, fetchDetail } = require('../src/sources/scraper');
+const { request } = require('../src/sources/source-http');
+const { getResponse, robotsAllowed, resolveApplicationCandidates, candidatesFrom, listApi, listAfriwork, listSitemap, listItems, fetchDetail } = require('../src/sources/scraper');
 const { extractGeneral } = require('../src/extractors');
 const { buildPost } = require('../src/presentation/telegram-post');
 
@@ -18,6 +19,110 @@ test('API adapter maps configured nested paths into listing records', () => {
   assert.equal(records[0].title, 'Backend Engineer');
   assert.equal(records[0].url, 'https://api.example/jobs/42');
   assert.deepEqual(records[0].candidates, ['"API application URL" -> https://api.example/apply/42']);
+});
+
+test('Afriwork adapter queries only selected sectors and today, then maps records to job detail URLs', async () => {
+  const source = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'sources.json'), 'utf8'))
+    .find((definition) => definition.name === 'afriwork');
+  const now = new Date('2026-12-12T06:30:00.000Z');
+  let requestUrl;
+  let requestOptions;
+  const items = await listAfriwork(source, async (url, options) => {
+    requestUrl = url;
+    requestOptions = options;
+    return {
+      data: JSON.stringify({ data: { jobs: [
+        {
+          id: 'public-job-id',
+          title: 'Data Engineer',
+          published_at: '2026-12-12T06:00:00.000Z',
+          description: '<p>Build data systems</p>',
+        },
+        { id: 'missing-date', title: 'Undated Role', published_at: null },
+      ] } }),
+    };
+  }, now, 'Africa/Addis_Ababa');
+
+  assert.equal(requestUrl, 'https://api.afriworket.com/v1/graphql');
+  assert.equal(requestOptions.method, 'POST');
+  assert.equal(requestOptions.headers['x-hasura-role'], 'anonymous');
+  assert.equal(requestOptions.headers.Authorization, undefined);
+  assert.deepEqual(items, [{
+    url: 'https://afriworket.com/jobs/public-job-id',
+    title: 'Data Engineer',
+    text: 'Build data systems',
+    publishedAt: '2026-12-12T06:00:00.000Z',
+  }]);
+
+  const payload = JSON.parse(requestOptions.data);
+  assert.equal(payload.operationName, 'GetAllJobs');
+  assert.deepEqual(payload.variables.whereCondition._and[1], {
+    sectors: { sector: { name: { _in: [
+      'Software Engineering & Development',
+      'Data Science & Analytics',
+      'Information Technology',
+    ] } } },
+  });
+  assert.deepEqual(payload.variables.whereCondition._and[2], {
+    published_at: { _gte: '2026-12-11T21:00:00.000Z', _lt: '2026-12-12T21:00:00.000Z' },
+  });
+  assert.equal(payload.variables.limit, 25);
+});
+
+test('source HTTP adapter sends bounded JSON POST bodies', async (t) => {
+  let received;
+  const server = http.createServer((request, response) => {
+    const chunks = [];
+    request.on('data', (chunk) => chunks.push(chunk));
+    request.on('end', () => {
+      received = { method: request.method, body: Buffer.concat(chunks).toString() };
+      response.writeHead(200, { 'content-type': 'application/json' });
+      response.end(JSON.stringify({ ok: true }));
+    });
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+
+  const result = await request(`http://127.0.0.1:${server.address().port}/graphql`, {
+    'Content-Type': 'application/json',
+  }, {
+    method: 'POST',
+    data: JSON.stringify({ query: 'query Example { ok }' }),
+    respectRobots: false,
+    minDelay: 0,
+    timeoutMs: 2000,
+    maxAttempts: 1,
+  });
+
+  assert.equal(received.method, 'POST');
+  assert.deepEqual(JSON.parse(received.body), { query: 'query Example { ok }' });
+  assert.deepEqual(JSON.parse(result.data), { ok: true });
+});
+
+test('Afriwork listing publication timestamp takes precedence over detail-page creation metadata', async () => {
+  const listingDate = '2026-12-12T06:00:00.000Z';
+  const detail = await fetchDetail({
+    name: 'afriwork',
+    type: 'afriwork',
+    url: 'https://afriworket.com/jobs',
+    respect_robots: true,
+    resolve_original_source: false,
+    resolve_application_links: false,
+  }, {
+    url: 'https://afriworket.com/jobs/public-job-id',
+    title: 'Data Engineer',
+    publishedAt: listingDate,
+    text: '',
+  }, {
+    fetchPage: async (url) => ({
+      url,
+      data: '<html><head><meta name="datePublished" content="2026-12-11T17:09:29Z"></head><body><h1>Data Engineer</h1><main><p>Build and maintain data systems for software engineering teams.</p></main></body></html>',
+    }),
+  });
+
+  assert.equal(detail.publishedAt, listingDate);
+  assert.equal(detail.url, 'https://afriworket.com/jobs/public-job-id');
+  assert.match(detail.text, /data systems/);
 });
 
 test('sitemap adapter extracts matching locations and last-modified dates', () => {

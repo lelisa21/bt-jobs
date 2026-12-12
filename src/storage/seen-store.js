@@ -24,7 +24,7 @@ async function hasMany(keys) {
     .select('key,status')
     .in('key', keys);
   requireNoError(error, 'seen-listing lookup');
-  const reconsiderable = new Set(['not-published-today', 'missing-published-date', 'candidate-discovered']);
+  const reconsiderable = new Set(['candidate-discovered']);
   return new Set((data || []).filter((row) => !reconsiderable.has(row.status)).map((row) => row.key));
 }
 

@@ -25,7 +25,7 @@ async function sync() {
   let updated = 0;
   for (const definition of selected) {
     const config = { ...(definition.config || {}) };
-    for (const key of ['linkSelector', 'linkPattern', 'contentSelector', 'cardSelector', 'titleSelector', 'fieldSelectors', 'headers', 'allowExternal', 'resolve_application_links', 'resolve_original_source', 'freshness_hours', 'classification_threshold', 'itemsPath', 'urlPath', 'titlePath', 'textPath', 'publishedAtPath', 'applyUrlPath', 'maxItemsPerRun', 'min_request_delay_ms']) {
+    for (const key of ['linkSelector', 'linkPattern', 'contentSelector', 'cardSelector', 'titleSelector', 'fieldSelectors', 'headers', 'allowExternal', 'resolve_application_links', 'resolve_original_source', 'freshness_hours', 'publication_window', 'classification_threshold', 'itemsPath', 'urlPath', 'titlePath', 'textPath', 'publishedAtPath', 'applyUrlPath', 'maxItemsPerRun', 'min_request_delay_ms']) {
       if (definition[key] !== undefined) config[key] = definition[key];
     }
     const row = {

@@ -27,6 +27,47 @@ function shiftedLocalDay(now, days, timeZone) {
   return localDateKey(shifted, timeZone);
 }
 
+function localDateTimeTimestamp(day, timeZone) {
+  const [, year, month, date] = day.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  const target = Date.UTC(Number(year), Number(month) - 1, Number(date));
+  let timestamp = target;
+  const formatter = new Intl.DateTimeFormat('en-GB', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hourCycle: 'h23',
+  });
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const parts = Object.fromEntries(formatter.formatToParts(new Date(timestamp))
+      .map(({ type, value }) => [type, value]));
+    const represented = Date.UTC(
+      Number(parts.year),
+      Number(parts.month) - 1,
+      Number(parts.day),
+      Number(parts.hour),
+      Number(parts.minute),
+      Number(parts.second),
+    );
+    const correction = target - represented;
+    timestamp += correction;
+    if (!correction) break;
+  }
+  return timestamp;
+}
+
+function localDayBounds(now = new Date(), timeZone = 'Africa/Addis_Ababa') {
+  const day = localDateKey(now, timeZone);
+  const nextDay = shiftedLocalDay(now, -1, timeZone);
+  return {
+    start: new Date(localDateTimeTimestamp(day, timeZone)).toISOString(),
+    end: new Date(localDateTimeTimestamp(nextDay, timeZone)).toISOString(),
+  };
+}
+
 function absoluteDate(value, timeZone) {
   let match = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
   if (match) {
@@ -100,7 +141,7 @@ function extractPublicationValue(value) {
     if (next && !/^(?:deadline|experience|salary|location|company|job type)\b/i.test(next)) return next;
   }
 
-  return String(value || '').match(/\b(?:today|yesterday|just now|(?:a|an|\d+)\s+(?:minutes?|mins?|hours?|hrs?|days?|weeks?)\s+ago)\b/i)?.[0] || null;
+  return null;
 }
 
-module.exports = { extractPublicationValue, localDateKey, parsePublicationDate };
+module.exports = { extractPublicationValue, localDateKey, localDayBounds, parsePublicationDate };

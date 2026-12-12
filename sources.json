@@ -2,34 +2,34 @@
   {
     "name": "geezjobs",
     "type": "html",
-    "url": "https://geezjobs.com/jobs-in-ethiopia",
+    "url": "https://geezjobs.com/search-jobs?std%5B%5D=computer-software-it-data&std%5B%5D=security",
     "linkSelector": "a[href*='/job-detail/']",
     "linkPattern": "^/job-detail/[^/?]+$",
     "categories": ["job"],
     "resolve_original_source": true,
-    "interval_minutes": 60,
+    "interval_minutes": 15,
     "max_items_per_run": 25,
-    "freshness_hours": 72,
+    "freshness_hours": 24,
     "respect_robots": true,
-    "enabled": true,
-    "config": { "attribution": "GeezJobs listing and detail pages; retain the original source link." }
+    "enabled": false,
+    "config": { "attribution": "Disabled: the owner-provided filtered /search-jobs route is explicitly disallowed by GeezJobs robots.txt. Do not fetch it or bypass the restriction; re-enable only if the publisher offers a permitted route." }
   },
   {
     "name": "ethiojobs",
     "type": "html",
-    "url": "https://ethiojobs.net/jobs",
+    "url": "https://ethiojobs.net/jobs?category=IT-+Computer+Science+and+Software+Engineering%2CTechnology%2CSecurity&page=1",
     "linkSelector": "a[href*='/job/']",
     "linkPattern": "^/job/[^/?]+$",
     "cardSelector": ".job-card-item-container",
     "titleSelector": "a[href*='/job/']",
     "categories": ["job"],
     "resolve_original_source": true,
-    "interval_minutes": 30,
+    "interval_minutes": 15,
     "max_items_per_run": 30,
-    "freshness_hours": 72,
+    "freshness_hours": 24,
     "respect_robots": true,
     "enabled": true,
-    "config": { "attribution": "EthioJobs public listing/detail pages; robots.txt permits public job routes. Technology relevance is filtered before publication." }
+    "config": { "attribution": "EthioJobs public listing/detail pages; robots.txt permits public job routes. Only explicitly dated current-day technology jobs are eligible." }
   },
   {
     "name": "ethiotechjobs",
@@ -43,20 +43,34 @@
     "max_items_per_run": 25,
     "freshness_hours": 72,
     "respect_robots": true,
-    "enabled": true,
-    "config": { "attribution": "EthioTech Jobs listing and detail pages; retain original listing links and source attribution." }
+    "enabled": false,
+    "config": { "attribution": "Disabled: outside the source set requested by the owner; retain as a named disabled row so source sync does not leave it active." }
   },
   {
     "name": "hahujobs",
     "type": "html",
-    "url": "https://www.hahu.jobs/jobs",
+    "url": "https://www.hahu.jobs/jobs?min_yoe=0&sid=iL3qCg1STtXlr8fc_edq3&page=1",
+    "linkSelector": "a[href*='/jobs/'], a[href*='/job/']",
+    "linkPattern": "^/(?:jobs|job)/[^/?]+$",
     "enabled": false,
     "categories": ["job"],
-    "interval_minutes": 60,
+    "interval_minutes": 15,
     "max_items_per_run": 25,
-    "freshness_hours": 72,
+    "freshness_hours": 24,
     "respect_robots": true,
-    "config": { "attribution": "Disabled: current HahuJobs experience is a dynamic career portal; scraper adapter and public listing terms need a separate test pass." }
+    "config": { "attribution": "Disabled: the owner-provided public URL returned no visible job links in a robots-compliant read-only check. Do not query private APIs or account-only pages." }
+  },
+  {
+    "name": "palmjobs",
+    "type": "html",
+    "url": "https://palmjobs.et/jobs",
+    "enabled": false,
+    "categories": ["job"],
+    "interval_minutes": 15,
+    "max_items_per_run": 25,
+    "freshness_hours": 24,
+    "respect_robots": true,
+    "config": { "attribution": "Disabled: the public jobs page returned HTTP 429 to a robots-compliant request. Do not bypass rate limits or use browser automation as a substitute; enable after ordinary public requests are permitted and listing links can be verified." }
   },
   {
     "name": "pamjobs",
@@ -68,30 +82,43 @@
     "max_items_per_run": 25,
     "freshness_hours": 72,
     "respect_robots": true,
-    "config": { "attribution": "Disabled: current listing layout and robots policy have not been confirmed; no source test pass is recorded." }
+    "config": { "attribution": "Disabled legacy source; superseded by the requested palmjobs.et source definition." }
   },
   {
     "name": "afriwork",
-    "type": "html",
-    "url": "https://afriwork.app/jobs",
-    "enabled": false,
+    "type": "afriwork",
+    "url": "https://afriworket.com/jobs?sec=Software+Engineering+%26+Development&sec=Data+Science+%26+Analytics&sec=Information+Technology",
+    "enabled": true,
     "categories": ["job"],
-    "interval_minutes": 60,
+    "interval_minutes": 15,
     "max_items_per_run": 25,
-    "freshness_hours": 72,
+    "freshness_hours": 24,
     "respect_robots": true,
-    "config": { "attribution": "Disabled: the configured afriwork.app host did not resolve, while afriwork.com redirects to a parked lander. Require a verified public listings URL or official feed/API; do not scrape account-only pages." }
+    "config": { "attribution": "Afriwork's own public jobs page, filtered to Software Engineering & Development, Data Science & Analytics, and Information Technology. Fetch only explicitly current-day results from its anonymous page-backed listing query, then visit each job's detail page." }
   },
   {
     "name": "opportunity_alerts",
     "type": "telegram",
     "url": "https://t.me/s/opportunity_alerts",
-    "enabled": false,
-    "categories": ["job", "internship", "scholarship", "hackathon", "event"],
-    "interval_minutes": 60,
+    "enabled": true,
+    "categories": ["job"],
+    "interval_minutes": 15,
     "max_items_per_run": 25,
-    "freshness_hours": 72,
+    "freshness_hours": 24,
     "respect_robots": true,
-    "config": { "attribution": "Disabled: channel ownership, category quality and public page policy require verification." }
+    "config": { "attribution": "Public Opportunity Alerts feed. Restrict to explicitly dated current-day technology jobs; non-job posts and other opportunity categories are excluded." }
+  },
+  {
+    "name": "linkedin",
+    "type": "html",
+    "url": "https://www.linkedin.com/jobs/search-results/?currentJobId=4498514180&keywords=past%2024%20hour%20ethiopia&origin=SUGGESTION",
+    "enabled": false,
+    "categories": ["job"],
+    "publication_window": "rolling_24h",
+    "interval_minutes": 15,
+    "max_items_per_run": 20,
+    "freshness_hours": 24,
+    "respect_robots": true,
+    "config": { "attribution": "Disabled: robots.txt disallows the requested LinkedIn search route. Keep disabled unless LinkedIn provides a permitted public feed or API." }
   }
 ]

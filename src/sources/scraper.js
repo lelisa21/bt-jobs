@@ -5,7 +5,7 @@ const { isDirectApplicationUrl } = require('../jobs/application-link');
 const { extractPublicationValue } = require('./publication-date');
 const { clean, host, absolute, normalizedUrl, finalResponseUrl, isSafeDestination } = require('./source-utils');
 const { sleep, MIN_HOST_DELAY_MS, request, robotsAllowed, robotsPolicy, getResponse, get } = require('./source-http');
-const { listItems: parseItems, listApi, listSitemap, pathValue } = require('./listing-parser');
+const { listItems: parseItems, listApi, listAfriwork, listSitemap, pathValue } = require('./listing-parser');
 
 const APPLY_RE = /\b(?:apply|application|how to apply|submit (?:an? )?(?:application|resume|cv))\b/i;
 const APPLY_PATH_RE = /(?:^|\/)(?:job[-_])?(?:application|apply)(?:\/|$)/i;
@@ -63,7 +63,13 @@ function sameOpportunityTitle(leftValue, rightValue) {
 /* ---------- listing pages ---------- */
 
 async function listItems(source) {
-  return parseItems(source, { getResponse, get, minDelay: MIN_HOST_DELAY_MS });
+  return parseItems(source, {
+    getResponse,
+    get,
+    post: (url, options) => request(url, options.headers, options),
+    minDelay: MIN_HOST_DELAY_MS,
+    timeZone: cfg.jobTimeZone,
+  });
 }
 
 function candidatesFrom($, base, text) {
@@ -493,7 +499,9 @@ async function fetchDetail(source, item, options = {}) {
         } else if (sameOpportunityTitle(title, resolved.title)) {
           return {
             ...resolved,
-            publishedAt: resolved.publishedAt || publishedAt || null,
+            publishedAt: source.type === 'afriwork'
+              ? item.publishedAt || resolved.publishedAt || publishedAt || null
+              : resolved.publishedAt || publishedAt || null,
             ...(traceOriginalSource ? {
               sourceResolution: {
                 status: 'resolved',
@@ -537,7 +545,9 @@ async function fetchDetail(source, item, options = {}) {
     candidates,
     jobPosting,
     structuredData,
-    publishedAt: publishedAt || null,
+    publishedAt: source.type === 'afriwork'
+      ? item.publishedAt || publishedAt || null
+      : publishedAt || null,
     ...(traceOriginalSource ? { sourceResolution } : {}),
   };
 }
@@ -561,4 +571,4 @@ function loadSources() {
   return list;
 }
 
-module.exports = { listItems, fetchDetail, loadSources, sleep, robotsAllowed, resolveApplicationCandidates, getResponse, candidatesFrom, listApi, listSitemap, pathValue };
+module.exports = { listItems, fetchDetail, loadSources, sleep, robotsAllowed, resolveApplicationCandidates, getResponse, candidatesFrom, listApi, listAfriwork, listSitemap, pathValue };

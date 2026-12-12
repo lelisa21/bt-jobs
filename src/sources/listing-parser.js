@@ -1,11 +1,25 @@
 const cheerio = require('cheerio');
 const Parser = require('rss-parser');
-const { extractPublicationValue } = require('./publication-date');
+const { extractPublicationValue, localDayBounds } = require('./publication-date');
 const { clean, host, absolute } = require('./source-utils');
 
 const rssParser = new Parser({ customFields: { item: [['content:encoded', 'contentEncoded']] } });
 const MIN_HOST_DELAY_MS = 1500;
 const BAD_PATH = /\/(login|signin|signup|register|about|contact|privacy|terms|category|categories|tag|tags|page|blog|faq|pricing|employers?|companies|company)(\/|$|\?)/i;
+const AFRIWORK_GRAPHQL_URL = 'https://api.afriworket.com/v1/graphql';
+const AFRIWORK_JOBS_QUERY = `query GetAllJobs($offset: Int!, $limit: Int!, $whereCondition: jobs_bool_exp!, $orderCondition: [jobs_order_by!]) {
+  jobs(
+    order_by: $orderCondition
+    offset: $offset
+    limit: $limit
+    where: $whereCondition
+  ) {
+    id
+    title
+    published_at
+    description
+  }
+}`;
 
 function cardPublishedAt($, $a) {
   let node = $a;
@@ -107,6 +121,65 @@ function listApi(source, body) {
   }).filter(Boolean);
 }
 
+async function listAfriwork(source, post, now = new Date(), timeZone = 'Africa/Addis_Ababa') {
+  const pageUrl = new URL(source.url);
+  const sectors = pageUrl.searchParams.getAll('sec').map((value) => value.trim()).filter(Boolean);
+  if (!sectors.length) throw new Error('Afriwork source URL must include at least one sec filter.');
+  const window = localDayBounds(now, timeZone);
+  const requestedLimit = Number(source.max_items_per_run || source.maxItemsPerRun || 25);
+  const limit = Math.max(1, Math.min(30, Number.isFinite(requestedLimit) ? requestedLimit : 25));
+  const payload = {
+    operationName: 'GetAllJobs',
+    query: AFRIWORK_JOBS_QUERY,
+    variables: {
+      offset: 0,
+      limit,
+      orderCondition: { latest_activity_at: 'desc' },
+      whereCondition: {
+        _and: [
+          { approval_status: { _in: ['PUBLISHED', 'REFRESHED'] } },
+          { sectors: { sector: { name: { _in: sectors } } } },
+          { published_at: { _gte: window.start, _lt: window.end } },
+        ],
+      },
+    },
+  };
+  const response = await post(AFRIWORK_GRAPHQL_URL, {
+    method: 'POST',
+    data: JSON.stringify(payload),
+    timeoutMs: 12_000,
+    maxAttempts: 2,
+    headers: {
+      Accept: 'application/json',
+      'Content-Type': 'application/json',
+      Origin: pageUrl.origin,
+      Referer: `${pageUrl.origin}/`,
+      'x-hasura-role': 'anonymous',
+    },
+  });
+  let result;
+  try {
+    result = JSON.parse(response.data);
+  } catch (error) {
+    throw new Error(`Afriwork returned invalid GraphQL JSON: ${error.message}`);
+  }
+  if (Array.isArray(result.errors) && result.errors.length) {
+    throw new Error(`Afriwork GraphQL query failed: ${result.errors.map((error) => error.message).join('; ')}`);
+  }
+  const jobs = result.data && result.data.jobs;
+  if (!Array.isArray(jobs)) throw new Error('Afriwork GraphQL response did not contain a jobs array.');
+  return jobs.flatMap((job) => {
+    if (!job || !job.id || !job.title || !job.published_at) return [];
+    const url = new URL(`/jobs/${encodeURIComponent(job.id)}`, pageUrl.origin);
+    return [{
+      url: url.toString(),
+      title: clean(job.title),
+      text: clean(cheerio.load(job.description || '').text()),
+      publishedAt: job.published_at,
+    }];
+  });
+}
+
 function listSitemap(source, xml) {
   const $ = cheerio.load(xml, { xmlMode: true });
   const pattern = source.linkPattern ? new RegExp(source.linkPattern) : null;
@@ -147,7 +220,11 @@ function listTelegram(source, html) {
   return items.reverse(); // newest first
 }
 
-async function listItems(source, { getResponse, get, minDelay = MIN_HOST_DELAY_MS }) {
+async function listItems(source, { getResponse, get, post, minDelay = MIN_HOST_DELAY_MS, now = new Date(), timeZone } = {}) {
+  if (source.type === 'afriwork') {
+    if (typeof post !== 'function') throw new Error('Afriwork source requires a POST request adapter.');
+    return listAfriwork(source, post, now, timeZone);
+  }
   const response = await getResponse(source.url, {
     respectRobots: source.respect_robots !== false && source.respectRobots !== false,
     conditional: true,
@@ -179,4 +256,4 @@ async function listItems(source, { getResponse, get, minDelay = MIN_HOST_DELAY_M
 
 /* ---------- detail pages ---------- */
 
-module.exports = { listItems, listApi, listSitemap, pathValue };
+module.exports = { listItems, listApi, listAfriwork, listSitemap, pathValue };

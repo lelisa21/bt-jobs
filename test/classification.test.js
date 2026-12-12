@@ -9,6 +9,7 @@ test('classifier finds job and non-job technology opportunities with reasons', (
   assert.ok(job.relevance_score >= 8);
   assert.ok(job.reasons.some((reason) => reason === 'positive:software'));
   assert.equal(classifyOpportunity('IT Project Manager', 'Coordinate technology projects').category, 'job');
+  assert.equal(classifyOpportunity('Data Engineer (Azure / Fabric)', 'Build data pipelines and cloud data systems').category, 'job');
 
   const scholarship = classifyOpportunity('Technology scholarship', 'Funding for computer science students');
   assert.equal(scholarship.category, 'scholarship');

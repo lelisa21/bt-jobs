@@ -9,7 +9,7 @@ const CATEGORY_CUES = {
 
 const TECH_TERMS = [
   'software', 'developer', 'programmer', 'web development', 'frontend', 'backend', 'full stack',
-  'data science', 'data analyst', 'machine learning', 'artificial intelligence', 'cybersecurity',
+  'data science', 'data analyst', 'data engineer', 'machine learning', 'artificial intelligence', 'cybersecurity',
   'network', 'devops', 'cloud', 'database', 'information technology', 'ict', 'programming',
   'technology', 'computer science', 'open source', 'google summer of code', 'outreachy', 'hackathon',
   'gsoc', 'python', 'javascript', 'java', 'react', 'node.js', 'linux', 'quality assurance', 'it project', 'ai',

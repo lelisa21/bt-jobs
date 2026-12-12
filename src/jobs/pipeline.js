@@ -13,7 +13,8 @@ const { checkChannelAdmin, checkDirectChat } = require('../integrations/telegram
 const catalog = require('../storage/job-catalog-store');
 const { createJobRecord } = require('./job-record');
 const { extractPublicationValue, localDateKey, parsePublicationDate } = require('../sources/publication-date');
-const { canonicalizeUrl, createJobDedupeKey, contentHash, isFresh } = require('./dedupe');
+const { isWithinPublicationWindow } = require('../sources/publication-window');
+const { canonicalizeUrl, createJobDedupeKey, contentHash } = require('./dedupe');
 const opportunityStore = require('../storage/opportunity-store');
 const runStore = require('../storage/run-store');
 const sourceStore = require('../storage/source-store');
@@ -329,7 +330,7 @@ async function processItem(src, item, stats, preparedDetail = null, runId = null
 
 async function collectTodayCandidates(sources, stats, runId = null, assertLease = () => {}) {
   const candidates = [];
-  const today = localDateKey(new Date(), cfg.jobTimeZone);
+  const now = new Date();
   for (const src of sources) {
     assertLease();
     let items;
@@ -359,22 +360,49 @@ async function collectTodayCandidates(sources, stats, runId = null, assertLease 
       const canonical = canonicalizeUrl(item.url) || item.url;
       return ['u:' + sha(item.url), 'u:' + sha(canonical)];
     }));
-    const fresh = items
+    const unseen = items
       .filter((item) => {
         const canonical = canonicalizeUrl(item.url) || item.url;
         return !seenKeys.has('u:' + sha(item.url)) && !seenKeys.has('u:' + sha(canonical));
       })
+      .map((item) => ({
+        item,
+        published: parsePublicationDate(item.publishedAt, cfg.jobTimeZone, now),
+      }));
+    const fresh = [];
+    let outsideWindow = 0;
+    for (const candidate of unseen) {
+      if (candidate.published && !isWithinPublicationWindow(candidate.published, src, now, cfg.jobTimeZone)) {
+        const canonical = canonicalizeUrl(candidate.item.url) || candidate.item.url;
+        await store.mark('u:' + sha(canonical), {
+          status: 'not-published-today',
+          title: candidate.item.title,
+          sourceUrl: candidate.item.url,
+          publishedAt: candidate.published.day,
+          reason: 'Publication date is outside the configured collection window.',
+        });
+        outsideWindow++;
+        stats.outsidePublicationWindow = (stats.outsidePublicationWindow || 0) + 1;
+        continue;
+      }
+      fresh.push(candidate);
+    }
+
+    fresh
       .sort((left, right) => {
-        const leftDate = parsePublicationDate(left.publishedAt, cfg.jobTimeZone);
-        const rightDate = parsePublicationDate(right.publishedAt, cfg.jobTimeZone);
+        const leftDate = left.published;
+        const rightDate = right.published;
         if (leftDate && rightDate) return rightDate.timestamp - leftDate.timestamp;
         if (leftDate) return -1;
         if (rightDate) return 1;
         return 0;
-      })
-      .slice(0, Math.min(30, Number(src.max_items_per_run || src.maxItemsPerRun || cfg.maxLinksPerSource)));
+      });
+    fresh.length = Math.min(fresh.length, 30, Number(src.max_items_per_run || src.maxItemsPerRun || cfg.maxLinksPerSource));
 
-    for (const item of fresh) {
+    let missingPublishedDate = 0;
+
+    for (const candidate of fresh) {
+      const { item } = candidate;
       assertLease();
       try {
         const canonicalUrl = canonicalizeUrl(item.url) || item.url;
@@ -401,32 +429,48 @@ async function collectTodayCandidates(sources, stats, runId = null, assertLease 
         const detail = await fetchDetail(src, item);
         assertLease();
         stats.fetched++;
-        const rawPublishedAt = detail.publishedAt || item.publishedAt || extractPublicationValue(detail.text);
-        const published = parsePublicationDate(rawPublishedAt, cfg.jobTimeZone);
-        const publishedAt = published ? new Date(published.timestamp).toISOString() : null;
-        const freshnessDate = publishedAt || firstSeenAt;
-        if (!isFresh(freshnessDate, freshnessHours, new Date(), firstSeenAt)) {
-          await store.mark(uKey, { status: 'expired', title: detail.title, publishedAt: published && published.day });
-          const opportunityId = await saveOpportunityState({
-            url: detail.url,
+        const rawPublishedAt = detail.publishedAt || extractPublicationValue(detail.text) || item.publishedAt;
+        const published = parsePublicationDate(rawPublishedAt, cfg.jobTimeZone, now) || candidate.published;
+        if (!published) {
+          await store.mark(uKey, {
+            status: 'missing-published-date',
             title: detail.title || item.title,
-            status: 'expired',
-            reason: `Outside the configured ${freshnessHours}-hour freshness window.`,
-            rejectCode: 'EXPIRED',
-            data: { title: detail.title || item.title, source: src.name },
+            sourceUrl: detail.url,
+            reason: 'The listing and its detail page did not provide a verifiable publication date.',
             firstSeenAt,
           });
-          stats.rejected++;
-          if (runId) await runStore.event(runId, { level: 'info', code: 'EXPIRED', message: `Outside freshness window: ${detail.title}`, opportunityId, data: { canonicalUrl, freshnessHours, publishedAt } });
+          missingPublishedDate++;
+          stats.missingPublishedDate = (stats.missingPublishedDate || 0) + 1;
           continue;
         }
-        detail.publishedAt = publishedAt;
+        if (!isWithinPublicationWindow(published, src, now, cfg.jobTimeZone)) {
+          await store.mark(uKey, {
+            status: 'not-published-today',
+            title: detail.title || item.title,
+            sourceUrl: detail.url,
+            publishedAt: published.day,
+            reason: 'Publication date is outside the configured collection window.',
+          });
+          outsideWindow++;
+          stats.outsidePublicationWindow = (stats.outsidePublicationWindow || 0) + 1;
+          continue;
+        }
+        detail.publishedAt = new Date(published.timestamp).toISOString();
         detail.firstSeenAt = firstSeenAt;
-        candidates.push({ src, item: { ...item, canonicalUrl }, detail, published: published || { timestamp: Date.now(), day: today } });
+        candidates.push({ src, item: { ...item, canonicalUrl }, detail, published });
       } catch (err) {
         stats.errors.push(`${src.name}: ${item.url}: ${err.message}`);
       }
       await sleep(300);
+    }
+
+    if (runId && (outsideWindow || missingPublishedDate)) {
+      await runStore.event(runId, {
+        level: 'info',
+        code: 'PUBLICATION_WINDOW_FILTER',
+        message: `${src.name}: skipped ${outsideWindow} listing(s) outside the publication window and ${missingPublishedDate} without a verifiable date`,
+        data: { outsideWindow, missingPublishedDate },
+      });
     }
   }
   candidates.sort((left, right) => right.published.timestamp - left.published.timestamp);

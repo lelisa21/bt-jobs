@@ -42,6 +42,7 @@ async function requestOnce(url, headers = {}, {
   minDelay = MIN_HOST_DELAY_MS,
   allowHttpErrors = false,
   method = 'GET',
+  data,
   timeoutMs = 25_000,
   maxAttempts = RETRIES,
 } = {}) {
@@ -53,6 +54,7 @@ async function requestOnce(url, headers = {}, {
       const response = await enqueueHost(url, () => axios.request({
         url,
         method,
+        data,
         headers: {
           'User-Agent': UA,
           'Accept-Language': 'en',
