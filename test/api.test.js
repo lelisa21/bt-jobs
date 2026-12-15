@@ -1,8 +1,9 @@
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const request = require('supertest');
-const { createApp } = require('../src/web/app');
-const configDefault = require('../src/config');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import request from 'supertest';
+import appModule from '../src/web/app.js';
+const { createApp } = appModule;
+import configDefault from '../src/config.js';
 
 function fixture(role='admin', config=configDefault) {
   const token='session-token'; const csrf='csrf-secret'; const settingsValues=new Map([['TELEGRAM_BOT_TOKEN','private-token']]);

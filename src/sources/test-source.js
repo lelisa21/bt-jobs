@@ -1,8 +1,10 @@
-const { listItems, fetchDetail } = require('./scraper');
+import scraperModule from './scraper.js';
+const { listItems, fetchDetail } = scraperModule;
+import ruleBasedExtractorModule from '../jobs/rule-based-extractor.js';
 const {
   extractRuleBasedJob,
   getRuleBasedJobRejection,
-} = require('../jobs/rule-based-extractor');
+} = ruleBasedExtractorModule;
 
 function omitPhone(value) {
   return String(value || '').replace(/(?<![a-z0-9])\+?\d[\d\s().-]{6,}\d(?![a-z0-9])/gi, (match) => {
@@ -111,4 +113,4 @@ async function testSource(source, maxItems = 5, dependencies = {}) {
   return { unchanged: false, listed: items.length, previews };
 }
 
-module.exports = { testSource };
+export default { testSource };

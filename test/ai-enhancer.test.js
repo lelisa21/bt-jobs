@@ -1,8 +1,8 @@
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const cfg = require('../src/config');
-const aiEnhancer = require('../src/jobs/ai-enhancer');
-const aiBudget = require('../src/storage/ai-budget-store');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import cfg from '../src/config.js';
+import aiEnhancer from '../src/jobs/ai-enhancer.js';
+import aiBudget from '../src/storage/ai-budget-store.js';
 const { mergeMissingFields } = aiEnhancer;
 
 test('AI fills blank descriptive fields only and cannot alter rule decisions or application contacts', () => {

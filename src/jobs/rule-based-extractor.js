@@ -1,5 +1,6 @@
-const cheerio = require('cheerio');
-const { isDirectApplicationUrl } = require('./application-link');
+import * as cheerio from 'cheerio';
+import applicationLinkModule from './application-link.js';
+const { isDirectApplicationUrl } = applicationLinkModule;
 
 const TECH_ROLE = new RegExp([
   '\\bsoftware (?:engineer|developer|programmer|tester)\\b',
@@ -411,7 +412,7 @@ function enrichJobWithListingDetails(job, detail) {
   return merged;
 }
 
-module.exports = {
+export default {
   extractRuleBasedJob,
   getRuleBasedJobRejection,
   extractListingDetails,

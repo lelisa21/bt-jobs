@@ -1,10 +1,10 @@
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const cfg = require('../src/config');
-const settingsStore = require('../src/storage/settings-store');
-const queueStore = require('../src/storage/publish-queue-store');
-const sourceStore = require('../src/storage/source-store');
-const scheduler = require('../src/core/scheduler');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import cfg from '../src/config.js';
+import settingsStore from '../src/storage/settings-store.js';
+import queueStore from '../src/storage/publish-queue-store.js';
+import sourceStore from '../src/storage/source-store.js';
+import scheduler from '../src/core/scheduler.js';
 
 test('scheduler restores the saved maximum posts-per-run setting during initialization', async (t) => {
   const originals = {

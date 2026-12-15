@@ -1,6 +1,7 @@
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const { buildSourceRow } = require('../scripts/sync-source-config');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import syncSourceConfigModule from '../scripts/sync-source-config.js';
+const { buildSourceRow } = syncSourceConfigModule;
 
 const now = new Date('2026-12-12T08:00:00.000Z');
 

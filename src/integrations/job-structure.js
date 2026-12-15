@@ -1,6 +1,7 @@
-const axios = require('axios');
-const cfg = require('../config');
-const { REQUEST_TIMEOUT_MS, OPENROUTER_FREE_MODEL_IDS } = require('./job-summary');
+import axios from 'axios';
+import cfg from '../config.js';
+import jobSummaryModule from './job-summary.js';
+const { REQUEST_TIMEOUT_MS, OPENROUTER_FREE_MODEL_IDS } = jobSummaryModule;
 
 const SYSTEM_PROMPT = "You are a strict data-formatting robot. Extract the raw text from the job scraper and map it to three JSON keys: 'jobOverview' (a brief introductory summary paragraph), 'responsibilities' (an array of individual short core string duties), and 'requirements' (an array of specific skill/credential criteria strings). Do not include any introductory remarks, markdown wraps like ```json, or conversation. Return only the raw valid JSON payload string.";
 const MAX_INPUT_LENGTH = 12000;
@@ -267,7 +268,7 @@ async function getAIStructuredFields(job, {
   return serializeStructuredFields(localStructuredFallback(job));
 }
 
-module.exports = {
+export default {
   SYSTEM_PROMPT,
   preCleanRawText,
   getAIStructuredFields,

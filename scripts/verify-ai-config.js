@@ -1,4 +1,4 @@
-require('dotenv').config();
+import 'dotenv/config';
 
 const providers = [
   { enabled: process.env.GEMINI_ENABLED === 'true', key: process.env.GEMINI_API_KEY, model: process.env.GEMINI_MODEL, name: 'Gemini' },

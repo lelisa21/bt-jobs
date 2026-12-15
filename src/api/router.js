@@ -1,19 +1,24 @@
-const express = require('express');
-const { z } = require('zod');
-const crypto = require('crypto');
-const authDefault = require('../auth/service');
-const { createApiAuth } = require('../auth/api-middleware');
-const sourcesDefault = require('../storage/source-store');
-const settingsDefault = require('../storage/settings-store');
-const opportunityDefault = require('../storage/opportunity-store');
-const queueDefault = require('../storage/publish-queue-store');
-const logDefault = require('../storage/publish-log-store');
-const apiDefault = require('../storage/api-store');
-const { testSource } = require('../sources/test-source');
-const { buildOpportunityPost } = require('../presentation/telegram-post');
-const { createTelegramClient, resetDefaultClient } = require('../integrations/telegram');
-const cfg = require('../config');
-const { getSupabaseClient, requireNoError } = require('../integrations/supabase');
+import express from 'express';
+import { z } from 'zod';
+import crypto from 'crypto';
+import authDefault from '../auth/service.js';
+import apiMiddlewareModule from '../auth/api-middleware.js';
+const { createApiAuth } = apiMiddlewareModule;
+import sourcesDefault from '../storage/source-store.js';
+import settingsDefault from '../storage/settings-store.js';
+import opportunityDefault from '../storage/opportunity-store.js';
+import queueDefault from '../storage/publish-queue-store.js';
+import logDefault from '../storage/publish-log-store.js';
+import apiDefault from '../storage/api-store.js';
+import testSourceModule from '../sources/test-source.js';
+const { testSource } = testSourceModule;
+import telegramPostModule from '../presentation/telegram-post.js';
+const { buildOpportunityPost } = telegramPostModule;
+import telegramModule from '../integrations/telegram.js';
+const { createTelegramClient, resetDefaultClient } = telegramModule;
+import cfg from '../config.js';
+import supabaseModule from '../integrations/supabase.js';
+const { getSupabaseClient, requireNoError } = supabaseModule;
 
 const category = z.enum(['job','internship','scholarship','hackathon','event','opensource']);
 const sourceSchema = z.object({ name:z.string().trim().min(1).max(160), type:z.enum(['html','rss','telegram','api','sitemap','afriwork']).optional(), url:z.string().url(), enabled:z.boolean().optional(), categories:z.array(category).optional(), channel_id:z.string().uuid().nullable().optional(), interval_minutes:z.number().int().positive().max(10080).optional(), max_items_per_run:z.number().int().positive().max(30).optional(), freshness_hours:z.number().int().positive().max(8760).optional(), resolve_original_source:z.boolean().optional(), config:z.record(z.string(),z.unknown()).optional(), respect_robots:z.boolean().optional() }).strict();
@@ -89,4 +94,4 @@ function createApiRouter({ authService=authDefault, sources=sourcesDefault, sett
 }
 
 function render(row,config){return buildOpportunityPost(row.category,row.data||{},{url:row.source_url,source:'BikatTech'},config.channelHandle);}
-module.exports={createApiRouter};
+export default {createApiRouter};

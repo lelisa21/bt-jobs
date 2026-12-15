@@ -1,9 +1,12 @@
-const cfg = require('./config');
-const scheduler = require('./core/scheduler');
-const { createApp } = require('./web/app');
-const { checkChannelAdmin, checkDirectChat } = require('./integrations/telegram');
-const authService = require('./auth/service');
-const { createRetryingInitializer } = require('./core/retrying-initializer');
+import cfg from './config.js';
+import scheduler from './core/scheduler.js';
+import appModule from './web/app.js';
+const { createApp } = appModule;
+import telegramModule from './integrations/telegram.js';
+const { checkChannelAdmin, checkDirectChat } = telegramModule;
+import authService from './auth/service.js';
+import retryingInitializerModule from './core/retrying-initializer.js';
+const { createRetryingInitializer } = retryingInitializerModule;
 
 cfg.validate({
   needTelegram: cfg.postingEnabled,

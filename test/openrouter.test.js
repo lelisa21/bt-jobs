@@ -1,6 +1,7 @@
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const { extractJob } = require('../src/integrations/openrouter');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import openrouterModule from '../src/integrations/openrouter.js';
+const { extractJob } = openrouterModule;
 
 const item = {
   source: 'Example jobs',

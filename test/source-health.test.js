@@ -1,6 +1,7 @@
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const { evaluateSourceHealth } = require('../src/storage/source-health');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import sourceHealthModule from '../src/storage/source-health.js';
+const { evaluateSourceHealth } = sourceHealthModule;
 
 const source = (overrides = {}) => ({ enabled: true, consecutive_failures: 0, last_success_at: null, ...overrides });
 

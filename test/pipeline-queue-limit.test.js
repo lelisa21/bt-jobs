@@ -1,8 +1,8 @@
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const cfg = require('../src/config');
-const supabase = require('../src/integrations/supabase');
-const catalog = require('../src/storage/job-catalog-store');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import cfg from '../src/config.js';
+import supabase from '../src/integrations/supabase.js';
+import catalog from '../src/storage/job-catalog-store.js';
 
 let channels = [];
 let queuedRows = [];
@@ -43,10 +43,10 @@ supabase.getSupabaseClient = () => ({
   },
 });
 
-const queueStore = require('../src/storage/publish-queue-store');
-const opportunityStore = require('../src/storage/opportunity-store');
-const runStore = require('../src/storage/run-store');
-const { processCandidates, processItem } = require('../src/jobs/pipeline');
+const queueStore = (await import('../src/storage/publish-queue-store.js')).default;
+const opportunityStore = (await import('../src/storage/opportunity-store.js')).default;
+const runStore = (await import('../src/storage/run-store.js')).default;
+const { processCandidates, processItem } = (await import('../src/jobs/pipeline.js')).default;
 const originalUpdateStatus = opportunityStore.updateStatus;
 
 test.after(() => {

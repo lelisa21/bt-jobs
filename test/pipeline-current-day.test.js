@@ -1,17 +1,18 @@
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const crypto = require('node:crypto');
-const dotenv = require('dotenv');
-dotenv.config = () => ({});
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 
-const cfg = require('../src/config');
+import cfg from '../src/config.js';
 cfg.dryRun = true;
 cfg.supabaseConfigured = false;
 cfg.jobTimeZone = 'Africa/Addis_Ababa';
 
-const sourceScraper = require('../src/sources/scraper');
-const seenStore = require('../src/storage/seen-store');
-const { canonicalizeUrl } = require('../src/jobs/dedupe');
+import sourceScraper from '../src/sources/scraper.js';
+import seenStore from '../src/storage/seen-store.js';
+import publicationDates from '../src/sources/publication-date.js';
+import dedupeModule from '../src/jobs/dedupe.js';
+const { canonicalizeUrl } = dedupeModule;
+const { localDateKey } = publicationDates;
 const seenRows = new Map();
 const itemDetails = new Map();
 let detailFetches = 0;
@@ -46,13 +47,13 @@ const testItems = [
 itemDetails.set(testItems[2].url, 'yesterday');
 itemDetails.set(testItems[3].url, 'today');
 
-const { collectTodayCandidates } = require('../src/jobs/pipeline');
-
 function keyFor(url) {
   const canonical = canonicalizeUrl(url) || url;
   const hash = crypto.createHash('sha1').update(canonical).digest('hex').slice(0, 16);
   return `u:${hash}`;
 }
+
+const { collectTodayCandidates } = (await import('../src/jobs/pipeline.js')).default;
 
 test('collection skips old and undated listings without re-fetching them on later runs', async () => {
   const stats = { errors: [] };
@@ -66,7 +67,7 @@ test('collection skips old and undated listings without re-fetching them on late
   assert.equal(seenRows.get(keyFor(testItems[2].url)).status, 'not-published-today');
   assert.equal(stats.outsidePublicationWindow, 2);
   assert.equal(stats.missingPublishedDate, 1);
-  assert.equal(candidates[0].published.day, require('../src/sources/publication-date').localDateKey(new Date(), cfg.jobTimeZone));
+  assert.equal(candidates[0].published.day, localDateKey(new Date(), cfg.jobTimeZone));
 
   seenRows.get(keyFor(testItems[3].url)).status = 'catalogued';
   const nextRunCandidates = await collectTodayCandidates(sources, stats);

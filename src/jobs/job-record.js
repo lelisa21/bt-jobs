@@ -1,4 +1,4 @@
-const crypto = require('crypto');
+import crypto from 'crypto';
 
 const text = (value) => typeof value === 'string' && value.trim() ? value.trim() : null;
 const list = (value) => Array.isArray(value) ? value.map(text).filter(Boolean) : [];
@@ -53,4 +53,4 @@ function createJobRecord(job, detail, now = new Date().toISOString()) {
   };
 }
 
-module.exports = { createJobRecord };
+export default { createJobRecord };

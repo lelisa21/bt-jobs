@@ -1,13 +1,18 @@
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const http = require('node:http');
-const fs = require('node:fs');
-const path = require('node:path');
-const cheerio = require('cheerio');
-const { request } = require('../src/sources/source-http');
-const { getResponse, robotsAllowed, resolveApplicationCandidates, candidatesFrom, listApi, listAfriwork, listSitemap, listItems, fetchDetail } = require('../src/sources/scraper');
-const { extractGeneral } = require('../src/extractors');
-const { buildPost } = require('../src/presentation/telegram-post');
+import { fileURLToPath } from 'node:url';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import * as cheerio from 'cheerio';
+import sourceHttpModule from '../src/sources/source-http.js';
+const { request } = sourceHttpModule;
+import scraperModule from '../src/sources/scraper.js';
+const { getResponse, robotsAllowed, resolveApplicationCandidates, candidatesFrom, listApi, listAfriwork, listSitemap, listItems, fetchDetail } = scraperModule;
+import indexModule from '../src/extractors/index.js';
+const { extractGeneral } = indexModule;
+import telegramPostModule from '../src/presentation/telegram-post.js';
+const { buildPost } = telegramPostModule;
 
 test('API adapter maps configured nested paths into listing records', () => {
   const source = {
@@ -22,7 +27,7 @@ test('API adapter maps configured nested paths into listing records', () => {
 });
 
 test('Afriwork adapter queries only selected sectors and today, then maps records to job detail URLs', async () => {
-  const source = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'sources.json'), 'utf8'))
+  const source = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'sources.json'), 'utf8'))
     .find((definition) => definition.name === 'afriwork');
   const now = new Date('2026-12-12T06:30:00.000Z');
   let requestUrl;
@@ -144,7 +149,7 @@ test('EthioJobs selectors keep the full job title instead of card badges', async
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
 
-  const source = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'sources.json'), 'utf8'))
+  const source = JSON.parse(fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'sources.json'), 'utf8'))
     .find((definition) => definition.name === 'ethiojobs');
   const items = await listItems({
     ...source,

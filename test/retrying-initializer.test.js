@@ -1,6 +1,7 @@
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const { createRetryingInitializer } = require('../src/core/retrying-initializer');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import retryingInitializerModule from '../src/core/retrying-initializer.js';
+const { createRetryingInitializer } = retryingInitializerModule;
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 

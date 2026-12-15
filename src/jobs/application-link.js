@@ -54,4 +54,4 @@ function isDirectApplicationUrl(value, listingUrl, label = '') {
   return true;
 }
 
-module.exports = { isDirectApplicationUrl, parseHttpUrl };
+export default { isDirectApplicationUrl, parseHttpUrl };

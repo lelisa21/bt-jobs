@@ -1,6 +1,7 @@
-const { extractRuleBasedJob } = require('../jobs/rule-based-extractor');
+import ruleBasedExtractorModule from '../jobs/rule-based-extractor.js';
+const { extractRuleBasedJob } = ruleBasedExtractorModule;
 
-module.exports = {
+export default {
   category: 'job',
   detect: (classification) => classification.category === 'job' ? classification.relevance_score : 0,
   extract: (detail) => extractRuleBasedJob(detail),

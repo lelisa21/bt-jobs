@@ -1,7 +1,8 @@
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const cfg = require('../src/config');
-const { processItem } = require('../src/jobs/pipeline');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import cfg from '../src/config.js';
+import pipelineModule from '../src/jobs/pipeline.js';
+const { processItem } = pipelineModule;
 
 const detail = {
   title: 'Senior Software Engineer',

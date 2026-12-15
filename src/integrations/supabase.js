@@ -1,5 +1,5 @@
-const { createClient } = require('@supabase/supabase-js');
-const cfg = require('../config');
+import { createClient } from '@supabase/supabase-js';
+import cfg from '../config.js';
 
 let client = null;
 let clientUrl = null;
@@ -33,4 +33,4 @@ function requireNoError(error, operation) {
   if (error) throw new Error(`Supabase ${operation} failed: ${error.message}`, { cause: error });
 }
 
-module.exports = { getSupabaseClient, requireNoError };
+export default { getSupabaseClient, requireNoError };

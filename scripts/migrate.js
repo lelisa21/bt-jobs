@@ -1,10 +1,11 @@
-require('dotenv').config();
-const crypto = require('crypto');
-const fs = require('fs');
-const path = require('path');
-const { Client } = require('pg');
+import { fileURLToPath } from 'node:url';
+import 'dotenv/config';
+import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
+import { Client } from 'pg';
 
-const root = path.join(__dirname, '..');
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const migrationsDir = path.join(root, 'supabase', 'migrations');
 const migrationTable = 'app_private.schema_migrations';
 

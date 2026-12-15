@@ -20,4 +20,4 @@ function evaluateSourceHealth(source, stats) {
   };
 }
 
-module.exports = { evaluateSourceHealth };
+export default { evaluateSourceHealth };

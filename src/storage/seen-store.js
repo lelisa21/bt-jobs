@@ -1,5 +1,6 @@
-const cfg = require('../config');
-const { getSupabaseClient, requireNoError } = require('../integrations/supabase');
+import cfg from '../config.js';
+import supabaseModule from '../integrations/supabase.js';
+const { getSupabaseClient, requireNoError } = supabaseModule;
 
 async function has(key) {
   return Boolean(await get(key));
@@ -122,7 +123,7 @@ async function releaseDelivery(key, owner) {
   requireNoError(error, 'delivery claim release');
 }
 
-module.exports = {
+export default {
   has,
   get,
   hasMany,

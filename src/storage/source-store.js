@@ -1,6 +1,8 @@
-const fs = require('fs');
-const { getSupabaseClient, requireNoError } = require('../integrations/supabase');
-const { evaluateSourceHealth } = require('./source-health');
+import fs from 'fs';
+import supabaseModule from '../integrations/supabase.js';
+const { getSupabaseClient, requireNoError } = supabaseModule;
+import sourceHealthModule from './source-health.js';
+const { evaluateSourceHealth } = sourceHealthModule;
 
 const CONFIG_FIELDS = ['linkSelector', 'linkPattern', 'contentSelector', 'cardSelector', 'titleSelector', 'fieldSelectors', 'headers', 'allowExternal', 'resolve_application_links', 'resolve_original_source', 'freshness_hours', 'publication_window', 'classification_threshold', 'itemsPath', 'urlPath', 'titlePath', 'textPath', 'publishedAtPath', 'applyUrlPath', 'maxItemsPerRun', 'min_request_delay_ms'];
 const COLUMNS = 'id,name,type,url,enabled,categories,channel_id,interval_minutes,max_items_per_run,freshness_hours,config,respect_robots,last_run_at,last_success_at,next_run_at,consecutive_failures,last_error,status';
@@ -151,4 +153,4 @@ async function markDueNow(id) {
   requireNoError(error, 'source schedule update');
 }
 
-module.exports = { toSource, listEnabled, listAll, listDue, get, create, update, remove, seedFromFile, recordRunResult, markDueNow };
+export default { toSource, listEnabled, listAll, listDue, get, create, update, remove, seedFromFile, recordRunResult, markDueNow };

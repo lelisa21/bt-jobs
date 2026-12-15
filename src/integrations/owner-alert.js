@@ -1,6 +1,7 @@
-const cfg = require('../config');
-const { sendPost } = require('./telegram');
-const settings = require('../storage/settings-store');
+import cfg from '../config.js';
+import telegramModule from './telegram.js';
+const { sendPost } = telegramModule;
+import settings from '../storage/settings-store.js';
 
 async function alertOwner(message) {
   try {
@@ -15,4 +16,4 @@ async function alertOwner(message) {
   }
 }
 
-module.exports = { alertOwner };
+export default { alertOwner };

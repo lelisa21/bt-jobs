@@ -1,7 +1,9 @@
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const { classifyOpportunity } = require('../src/classify/classifier');
-const { getExtractor } = require('../src/extractors');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import classifierModule from '../src/classify/classifier.js';
+const { classifyOpportunity } = classifierModule;
+import indexModule from '../src/extractors/index.js';
+const { getExtractor, extractGeneral } = indexModule;
 
 test('classifier finds job and non-job technology opportunities with reasons', () => {
   const job = classifyOpportunity('Senior Software Engineer', 'Build backend services');
@@ -34,7 +36,6 @@ test('extractor plugins enforce category-specific required fields', () => {
 });
 
 test('general extractor separates learning outcomes from requirements', () => {
-  const { extractGeneral } = require('../src/extractors');
   const data = extractGeneral({
     title: 'Developer Bootcamp',
     text: 'Overview: Learn web development\nWhat you’ll learn: React\nRequirements: Basic HTML\nEligibility: Early-career developers',

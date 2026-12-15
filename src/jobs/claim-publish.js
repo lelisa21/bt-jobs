@@ -12,4 +12,4 @@ async function claimAndPublish({ claim, prepare = async () => {}, publish, compl
   }
 }
 
-module.exports = { claimAndPublish };
+export default { claimAndPublish };

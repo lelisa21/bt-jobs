@@ -1,4 +1,5 @@
-const { getSupabaseClient, requireNoError } = require('../integrations/supabase');
+import supabaseModule from '../integrations/supabase.js';
+const { getSupabaseClient, requireNoError } = supabaseModule;
 
 function fromRow(row) {
   return {
@@ -53,4 +54,4 @@ async function recent(limit = 100) {
   return (data || []).map(fromRow);
 }
 
-module.exports = { append, recent };
+export default { append, recent };

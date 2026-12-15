@@ -1,10 +1,11 @@
-require('dotenv').config();
-const path = require('path');
+import { fileURLToPath } from 'node:url';
+import 'dotenv/config';
+import path from 'path';
 
 const num = (v, d) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : d; };
 const positiveInteger = (v, d) => { const n = Number(v); return Number.isInteger(n) && n > 0 ? n : d; };
 const bool = (v) => String(v).toLowerCase() === 'true';
-const root = path.join(__dirname, '..');
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const dryRun = bool(process.env.DRY_RUN);
 const postingEnabled = !dryRun && bool(process.env.POSTING_ENABLED);
 const geminiEnabled = bool(process.env.GEMINI_ENABLED);
@@ -101,5 +102,5 @@ function validate({
   }
 }
 
-module.exports = cfg;
-module.exports.validate = validate;
+cfg.validate = validate;
+export default cfg;

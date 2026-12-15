@@ -1,6 +1,7 @@
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const { extractPublicationValue } = require('../src/sources/publication-date');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import publicationDateModule from '../src/sources/publication-date.js';
+const { extractPublicationValue } = publicationDateModule;
 
 test('publication date extraction requires an explicit posted or published label', () => {
   assert.equal(extractPublicationValue('Posted 5 hours ago\nFull Stack Developer'), '5 hours ago');

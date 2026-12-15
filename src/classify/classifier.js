@@ -68,4 +68,4 @@ function classifyOpportunity(titleValue, bodyValue, settings = {}, sourceThresho
   return { category, relevance_score: relevanceScore, reasons, accepted, category_scores: categoryScores };
 }
 
-module.exports = { CATEGORY_CUES, classifyOpportunity };
+export default { CATEGORY_CUES, classifyOpportunity };

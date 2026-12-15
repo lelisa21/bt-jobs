@@ -1,4 +1,5 @@
-const { getSupabaseClient, requireNoError } = require('../integrations/supabase');
+import supabaseModule from '../integrations/supabase.js';
+const { getSupabaseClient, requireNoError } = supabaseModule;
 
 async function get(key, fallback = null) {
   const { data, error } = await getSupabaseClient().from('settings').select('value').eq('key', key).maybeSingle();
@@ -15,4 +16,4 @@ async function set(key, value) {
   requireNoError(error, 'setting save');
 }
 
-module.exports = { get, set };
+export default { get, set };

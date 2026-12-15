@@ -1,6 +1,7 @@
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const { createApp } = require('../src/web/app');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import appModule from '../src/web/app.js';
+const { createApp } = appModule;
 
 test('health is process-only and the tick endpoint requires its bearer token', async (t) => {
   let ticks = 0;

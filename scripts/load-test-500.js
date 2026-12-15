@@ -1,5 +1,7 @@
-const { classifyOpportunity } = require('../src/classify/classifier');
-const { buildOpportunityPost } = require('../src/presentation/telegram-post');
+import classifierModule from '../src/classify/classifier.js';
+const { classifyOpportunity } = classifierModule;
+import telegramPostModule from '../src/presentation/telegram-post.js';
+const { buildOpportunityPost } = telegramPostModule;
 
 const count = 500;
 const start = Date.now();

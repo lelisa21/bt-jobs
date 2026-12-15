@@ -1,5 +1,6 @@
-const cfg = require('../src/config');
-const { createTelegramClient } = require('../src/integrations/telegram');
+import cfg from '../src/config.js';
+import telegramModule from '../src/integrations/telegram.js';
+const { createTelegramClient } = telegramModule;
 
 (async () => {
   if (!cfg.botToken) throw new Error('Set TELEGRAM_BOT_TOKEN in .env');

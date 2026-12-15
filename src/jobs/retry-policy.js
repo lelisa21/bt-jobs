@@ -5,4 +5,4 @@ function retryAt(attempts, now = new Date()) {
   return new Date(now.getTime() + RETRY_DELAYS_MS[index]);
 }
 
-module.exports = { RETRY_DELAYS_MS, retryAt };
+export default { RETRY_DELAYS_MS, retryAt };

@@ -1,6 +1,7 @@
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const { extractRuleBasedJob } = require('../src/jobs/rule-based-extractor');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import ruleBasedExtractorModule from '../src/jobs/rule-based-extractor.js';
+const { extractRuleBasedJob } = ruleBasedExtractorModule;
 
 test('preserves long source sections and chooses an application URL over a career guide', () => {
   const overview = `Role overview ${'source details '.repeat(60)} OVERVIEW-END`;

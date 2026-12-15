@@ -1,4 +1,5 @@
-const { getSupabaseClient, requireNoError } = require('../integrations/supabase');
+import supabaseModule from '../integrations/supabase.js';
+const { getSupabaseClient, requireNoError } = supabaseModule;
 
 async function start(trigger, details = {}, sourceId = null) {
   const { data, error } = await getSupabaseClient()
@@ -43,4 +44,4 @@ async function finish(runId, stats, status) {
   requireNoError(error, 'run history finish');
 }
 
-module.exports = { start, event, finish };
+export default { start, event, finish };

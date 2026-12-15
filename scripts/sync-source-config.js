@@ -1,9 +1,11 @@
-require('dotenv').config();
-const fs = require('fs');
-const path = require('path');
-const cfg = require('../src/config');
-const { getSupabaseClient, requireNoError } = require('../src/integrations/supabase');
-const sourceStore = require('../src/storage/source-store');
+import { pathToFileURL } from 'node:url';
+import 'dotenv/config';
+import fs from 'fs';
+import path from 'path';
+import cfg from '../src/config.js';
+import supabaseModule from '../src/integrations/supabase.js';
+const { getSupabaseClient, requireNoError } = supabaseModule;
+import sourceStore from '../src/storage/source-store.js';
 
 function selectedSourceName(args) {
   if (!args.length) return null;
@@ -97,11 +99,11 @@ async function sync() {
   process.stdout.write(`Synchronized configuration for ${updated} ${name ? `source (${name})` : 'source(s)'} from ${path.basename(cfg.sourcesFile)}; unchanged source health and schedules were preserved.\n`);
 }
 
-if (require.main === module) {
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   sync().catch((error) => {
     process.stderr.write(`Source configuration sync failed: ${error.message}\n`);
     process.exitCode = 1;
   });
 }
 
-module.exports = { buildSourceRow, sync, selectedSourceName, sameJson };
+export default { buildSourceRow, sync, selectedSourceName, sameJson };

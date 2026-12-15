@@ -1,4 +1,4 @@
-const crypto = require('crypto');
+import crypto from 'crypto';
 
 function normalize(value) {
   return String(value || '')
@@ -101,4 +101,4 @@ function isFresh(publishedAt, freshnessHours = 72, now = new Date(), firstSeenAt
     now.getTime() - timestamp <= Math.max(1, Number(freshnessHours) || 72) * 60 * 60 * 1000;
 }
 
-module.exports = { canonicalizeUrl, createJobDedupeKey, contentHash, normalize, isFresh, jaccard, shingles, isSimilarJob };
+export default { canonicalizeUrl, createJobDedupeKey, contentHash, normalize, isFresh, jaccard, shingles, isSimilarJob };

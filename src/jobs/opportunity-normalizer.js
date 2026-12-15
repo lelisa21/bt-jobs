@@ -136,4 +136,4 @@ function normalizeOpportunity(category, data = {}) {
   return { ...data, overview: clean(data.overview) };
 }
 
-module.exports = { normalizeOpportunity, normalizeInternship, normalizeJobOverview };
+export default { normalizeOpportunity, normalizeInternship, normalizeJobOverview };

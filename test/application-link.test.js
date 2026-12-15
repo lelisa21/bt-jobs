@@ -1,6 +1,7 @@
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const { isDirectApplicationUrl } = require('../src/jobs/application-link');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import applicationLinkModule from '../src/jobs/application-link.js';
+const { isDirectApplicationUrl } = applicationLinkModule;
 
 const listingUrl = 'https://www.ethiotechjobs.com/jobs/sample-role';
 

@@ -1,4 +1,4 @@
-const { performance } = require('node:perf_hooks');
+import { performance } from 'node:perf_hooks';
 
 function startLeaseRenewal({ renew, leaseSeconds, onLost = () => {}, intervalMs = null }) {
   if (typeof renew !== 'function') throw new Error('A lease renewal function is required');
@@ -55,4 +55,4 @@ function startLeaseRenewal({ renew, leaseSeconds, onLost = () => {}, intervalMs 
   };
 }
 
-module.exports = { startLeaseRenewal };
+export default { startLeaseRenewal };

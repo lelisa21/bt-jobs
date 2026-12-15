@@ -1,6 +1,7 @@
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const { claimAndPublish } = require('../src/jobs/claim-publish');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import claimPublishModule from '../src/jobs/claim-publish.js';
+const { claimAndPublish } = claimPublishModule;
 
 test('atomic publish claim lets only one concurrent runner send a deduped opportunity', async () => {
   const claimedKeys = new Set();

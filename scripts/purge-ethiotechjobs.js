@@ -1,5 +1,6 @@
-const crypto = require('crypto');
-const { Client } = require('pg');
+import { pathToFileURL } from 'node:url';
+import crypto from 'crypto';
+import { Client } from 'pg';
 
 const SOURCE_NAME = 'ethiotechjobs';
 const SOURCE_URL_PATTERN = '^https?://(www\\.)?ethiotechjobs\\.com(/|$)';
@@ -321,11 +322,11 @@ async function main() {
   }
 }
 
-if (require.main === module) {
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   main().catch((error) => {
     console.error(`EthioTechJobs purge failed: ${error.message}`);
     process.exitCode = 1;
   });
 }
 
-module.exports = { parseArgs, isEthioTechSource, remainingCatalogSources, opportunitySeenKeys };
+export default { parseArgs, isEthioTechSource, remainingCatalogSources, opportunitySeenKeys };

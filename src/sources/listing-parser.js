@@ -1,7 +1,9 @@
-const cheerio = require('cheerio');
-const Parser = require('rss-parser');
-const { extractPublicationValue, localDayBounds } = require('./publication-date');
-const { clean, host, absolute } = require('./source-utils');
+import * as cheerio from 'cheerio';
+import Parser from 'rss-parser';
+import publicationDateModule from './publication-date.js';
+const { extractPublicationValue, localDayBounds } = publicationDateModule;
+import sourceUtilsModule from './source-utils.js';
+const { clean, host, absolute } = sourceUtilsModule;
 
 const rssParser = new Parser({ customFields: { item: [['content:encoded', 'contentEncoded']] } });
 const MIN_HOST_DELAY_MS = 1500;
@@ -256,4 +258,4 @@ async function listItems(source, { getResponse, get, post, minDelay = MIN_HOST_D
 
 /* ---------- detail pages ---------- */
 
-module.exports = { listItems, listApi, listAfriwork, listSitemap, pathValue };
+export default { listItems, listApi, listAfriwork, listSitemap, pathValue };

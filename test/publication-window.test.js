@@ -1,7 +1,9 @@
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const { localDayBounds, parsePublicationDate } = require('../src/sources/publication-date');
-const { getPublicationWindow, isWithinPublicationWindow } = require('../src/sources/publication-window');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import publicationDateModule from '../src/sources/publication-date.js';
+const { localDayBounds, parsePublicationDate } = publicationDateModule;
+import publicationWindowModule from '../src/sources/publication-window.js';
+const { getPublicationWindow, isWithinPublicationWindow } = publicationWindowModule;
 
 const timeZone = 'Africa/Addis_Ababa';
 

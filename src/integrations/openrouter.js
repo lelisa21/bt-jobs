@@ -1,6 +1,7 @@
-const axios = require('axios');
-const cfg = require('../config');
-const { buildPrompt, normalize, SYSTEM } = require('./gemini');
+import axios from 'axios';
+import cfg from '../config.js';
+import geminiModule from './gemini.js';
+const { buildPrompt, normalize, SYSTEM } = geminiModule;
 
 const endpoint = 'https://openrouter.ai/api/v1/chat/completions';
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -78,4 +79,4 @@ async function extractJob(item, client = axios, settings = cfg, { beforeRequest 
   throw new Error(`OpenRouter extraction failed${status ? ` (HTTP ${status})` : ''}: ${lastError && lastError.message}`);
 }
 
-module.exports = { extractJob };
+export default { extractJob };

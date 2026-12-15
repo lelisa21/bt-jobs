@@ -1,4 +1,5 @@
-const { getSupabaseClient, requireNoError } = require('../integrations/supabase');
+import supabaseModule from '../integrations/supabase.js';
+const { getSupabaseClient, requireNoError } = supabaseModule;
 
 let localDay = '';
 let localCalls = 0;
@@ -20,4 +21,4 @@ function claimLocalDailyCall(limit = 50, now = new Date()) {
 
 function resetForTests() { localDay = ''; localCalls = 0; }
 
-module.exports = { claimDailyCall, claimLocalDailyCall, resetForTests };
+export default { claimDailyCall, claimLocalDailyCall, resetForTests };

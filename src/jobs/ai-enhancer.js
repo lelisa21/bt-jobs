@@ -1,5 +1,5 @@
-const settingsStore = require('../storage/settings-store');
-const cfg = require('../config');
+import settingsStore from '../storage/settings-store.js';
+import cfg from '../config.js';
 
 const FILLABLE_SCALARS = [
   'job_type', 'work_arrangement', 'qualification', 'experience', 'vacancies', 'salary_benefits',
@@ -108,4 +108,4 @@ function resetForTests() {
   localCooldownUntil = 0;
 }
 
-module.exports = { enhance, mergeMissingFields, resetForTests };
+export default { enhance, mergeMissingFields, resetForTests };

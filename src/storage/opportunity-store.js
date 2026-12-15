@@ -1,5 +1,7 @@
-const { getSupabaseClient, requireNoError } = require('../integrations/supabase');
-const { isSimilarJob } = require('../jobs/dedupe');
+import supabaseModule from '../integrations/supabase.js';
+const { getSupabaseClient, requireNoError } = supabaseModule;
+import dedupeModule from '../jobs/dedupe.js';
+const { isSimilarJob } = dedupeModule;
 
 function isUniqueViolation(error) {
   return Boolean(error && (error.code === '23505' || /duplicate key/i.test(error.message || '')));
@@ -139,4 +141,4 @@ async function pruneRetained() {
   return data;
 }
 
-module.exports = { existsCanonical, firstSeenCanonical, findSimilarJob, recordState, claimForPublish, updateStatus, updateStatusByDedupeKey, pruneRetained };
+export default { existsCanonical, firstSeenCanonical, findSimilarJob, recordState, claimForPublish, updateStatus, updateStatusByDedupeKey, pruneRetained };

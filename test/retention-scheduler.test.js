@@ -1,9 +1,9 @@
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const opportunityStore = require('../src/storage/opportunity-store');
-const seenStore = require('../src/storage/seen-store');
-const settingsStore = require('../src/storage/settings-store');
-const scheduler = require('../src/core/scheduler');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import opportunityStore from '../src/storage/opportunity-store.js';
+import seenStore from '../src/storage/seen-store.js';
+import settingsStore from '../src/storage/settings-store.js';
+import scheduler from '../src/core/scheduler.js';
 
 test('scheduler prunes retained job data even when automation is paused', async (t) => {
   const original = {

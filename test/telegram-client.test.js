@@ -1,6 +1,7 @@
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const { createTelegramClient } = require('../src/integrations/telegram');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import telegramModule from '../src/integrations/telegram.js';
+const { createTelegramClient } = telegramModule;
 
 test('Telegram sender uses grammY HTML delivery and can enable link previews for queued posts', async () => {
   const requests = [];

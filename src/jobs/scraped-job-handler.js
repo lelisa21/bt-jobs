@@ -1,9 +1,10 @@
+import jobStructureModule from '../integrations/job-structure.js';
 const {
   getAIStructuredFields,
   localStructuredFallback,
   parseStructuredFields,
   preCleanRawText,
-} = require('../integrations/job-structure');
+} = jobStructureModule;
 
 const TITLE_HASHTAG_RULES = [
   [/\bmobile(?:\s+app)?\b/i, 'MobileDevelopment'],
@@ -56,4 +57,4 @@ async function handleScrapedJob(scrapedJob, options = {}) {
   };
 }
 
-module.exports = { handleScrapedJob, titleHashtags };
+export default { handleScrapedJob, titleHashtags };

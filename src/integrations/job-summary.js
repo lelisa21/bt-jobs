@@ -1,5 +1,5 @@
-const axios = require('axios');
-const cfg = require('../config');
+import axios from 'axios';
+import cfg from '../config.js';
 
 const SYSTEM_PROMPT = 'You are a strict data-formatting robot for a Telegram Job Channel. Take a raw, messy job description from a scraper and normalize it into a clean list of requirements. Extract the core technical stack, requirements, and responsibilities. Format them into short, punchy bullet points using simple dash signs (-) or standard professional emojis. Keep the summary body under 500 characters. DO NOT include introductory chat (e.g., \'Here is the summary\') or closing remarks. Output ONLY the clean summarized text body.';
 const REQUEST_TIMEOUT_MS = 7000;
@@ -194,7 +194,7 @@ async function getCleanSummary(job, {
   return stripHtmlAndNormalize(job && job.description);
 }
 
-module.exports = {
+export default {
   SYSTEM_PROMPT,
   REQUEST_TIMEOUT_MS,
   OPENROUTER_FREE_MODEL_IDS,

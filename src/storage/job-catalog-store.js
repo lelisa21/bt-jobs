@@ -1,4 +1,5 @@
-const { getSupabaseClient, requireNoError } = require('../integrations/supabase');
+import supabaseModule from '../integrations/supabase.js';
+const { getSupabaseClient, requireNoError } = supabaseModule;
 
 const COLUMNS = [
   'id', 'title', 'company', 'location', 'job_type', 'work_arrangement', 'qualification', 'experience',
@@ -125,4 +126,4 @@ async function findById(id) {
   return data ? fromRow(data) : null;
 }
 
-module.exports = { upsert, list, findById };
+export default { upsert, list, findById };

@@ -1,18 +1,22 @@
-const express = require('express');
-const crypto = require('crypto');
-const fs = require('fs');
-const path = require('path');
-const cfg = require('../config');
-const defaultPipeline = require('../jobs/pipeline');
-const defaultScheduler = require('../core/scheduler');
-const publishLog = require('../storage/publish-log-store');
-const seenStore = require('../storage/seen-store');
-const catalog = require('../storage/job-catalog-store');
-const { createJobRecord } = require('../jobs/job-record');
-const opportunityStore = require('../storage/opportunity-store');
-const queueStore = require('../storage/publish-queue-store');
-const { canonicalizeUrl, createJobDedupeKey } = require('../jobs/dedupe');
-const { createApiRouter } = require('../api/router');
+import { fileURLToPath } from 'node:url';
+import express from 'express';
+import crypto from 'crypto';
+import fs from 'fs';
+import path from 'path';
+import cfg from '../config.js';
+import defaultPipeline from '../jobs/pipeline.js';
+import defaultScheduler from '../core/scheduler.js';
+import publishLog from '../storage/publish-log-store.js';
+import seenStore from '../storage/seen-store.js';
+import catalog from '../storage/job-catalog-store.js';
+import jobRecordModule from '../jobs/job-record.js';
+const { createJobRecord } = jobRecordModule;
+import opportunityStore from '../storage/opportunity-store.js';
+import queueStore from '../storage/publish-queue-store.js';
+import dedupeModule from '../jobs/dedupe.js';
+const { canonicalizeUrl, createJobDedupeKey } = dedupeModule;
+import routerModule from '../api/router.js';
+const { createApiRouter } = routerModule;
 
 const esc = (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 const splitLines = (value) => String(value || '').split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
@@ -31,7 +35,7 @@ function createApp({
   app.disable('x-powered-by');
   app.use(express.urlencoded({ extended: false, limit: '64kb' }));
   app.use('/api', createApiRouter({ scheduler, config: settings, ...apiDependencies }));
-  const webDist = path.resolve(__dirname, '..', '..', 'web', 'dist');
+  const webDist = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'web', 'dist');
   if (fs.existsSync(webDist)) app.use(express.static(webDist));
 
   const digest = (s) => crypto.createHash('sha256').update(String(s)).digest();
@@ -276,4 +280,4 @@ ${settings.postingEnabled ? `<h2>Compose a job post</h2>
   return app;
 }
 
-module.exports = { createApp };
+export default { createApp };

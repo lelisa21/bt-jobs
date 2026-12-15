@@ -1,6 +1,7 @@
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const { deliverPost } = require('../src/jobs/post-delivery');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import postDeliveryModule from '../src/jobs/post-delivery.js';
+const { deliverPost } = postDeliveryModule;
 
 test('atomic per-listing delivery lease allows only one concurrent Telegram send', async () => {
   const rows = new Map();

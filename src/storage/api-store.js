@@ -1,4 +1,5 @@
-const { getSupabaseClient, requireNoError } = require('../integrations/supabase');
+import supabaseModule from '../integrations/supabase.js';
+const { getSupabaseClient, requireNoError } = supabaseModule;
 const client = () => getSupabaseClient();
 
 async function listOpportunities({ status, category, source, q, from, to, reject_code, limit, offset, publishedOnly = false }) {
@@ -44,4 +45,4 @@ async function listChannels() { const {data,error}=await client().from('channels
 async function saveOpportunity(id, values) { const {data,error}=await client().from('opportunities').update({...values,updated_at:new Date().toISOString()}).eq('id',id).select('*').maybeSingle(); requireNoError(error,'opportunity update'); return data; }
 async function createOpportunity(values) { const {data,error}=await client().from('opportunities').insert(values).select('*').single(); requireNoError(error,'opportunity create'); return data; }
 async function updateQueue(opportunityId, values) { const {error}=await client().from('publish_queue').update(values).eq('opportunity_id',opportunityId); requireNoError(error,'publish queue update'); }
-module.exports = { listOpportunities, opportunity, eventsForOpportunity, dashboard, listRuns, run, listChannels, saveOpportunity, createOpportunity, updateQueue };
+export default { listOpportunities, opportunity, eventsForOpportunity, dashboard, listRuns, run, listChannels, saveOpportunity, createOpportunity, updateQueue };

@@ -1,15 +1,21 @@
-const crypto = require('crypto');
-const cfg = require('../config');
-const queue = require('../storage/publish-queue-store');
-const seenStore = require('../storage/seen-store');
-const opportunityStore = require('../storage/opportunity-store');
-const publishLog = require('../storage/publish-log-store');
-const { deliverPost, retryPendingDirectMessages } = require('./post-delivery');
-const { sendPost } = require('../integrations/telegram');
-const { buildOpportunityPost } = require('../presentation/telegram-post');
-const { retryAt } = require('./retry-policy');
-const { getSupabaseClient, requireNoError } = require('../integrations/supabase');
-const { alertOwner } = require('../integrations/owner-alert');
+import crypto from 'crypto';
+import cfg from '../config.js';
+import queue from '../storage/publish-queue-store.js';
+import seenStore from '../storage/seen-store.js';
+import opportunityStore from '../storage/opportunity-store.js';
+import publishLog from '../storage/publish-log-store.js';
+import postDeliveryModule from './post-delivery.js';
+const { deliverPost, retryPendingDirectMessages } = postDeliveryModule;
+import telegramModule from '../integrations/telegram.js';
+const { sendPost } = telegramModule;
+import telegramPostModule from '../presentation/telegram-post.js';
+const { buildOpportunityPost } = telegramPostModule;
+import retryPolicyModule from './retry-policy.js';
+const { retryAt } = retryPolicyModule;
+import supabaseModule from '../integrations/supabase.js';
+const { getSupabaseClient, requireNoError } = supabaseModule;
+import ownerAlertModule from '../integrations/owner-alert.js';
+const { alertOwner } = ownerAlertModule;
 let lastMessageAt = 0;
 
 async function rateLimitedSend(payload) {
@@ -113,4 +119,4 @@ async function processOne() {
   }
 }
 
-module.exports = { processOne, deliveryKey };
+export default { processOne, deliveryKey };

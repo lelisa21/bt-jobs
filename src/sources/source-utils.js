@@ -1,4 +1,4 @@
-const net = require('node:net');
+import net from 'node:net';
 
 const clean = (value) =>
   (value || '')
@@ -53,4 +53,4 @@ function isSafeDestination(value) {
   }
 }
 
-module.exports = { clean, host, absolute, normalizedUrl, finalResponseUrl, isSafeDestination };
+export default { clean, host, absolute, normalizedUrl, finalResponseUrl, isSafeDestination };

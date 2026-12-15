@@ -1,5 +1,5 @@
-const { Bot } = require('grammy');
-const cfg = require('../config');
+import { Bot } from 'grammy';
+import cfg from '../config.js';
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function createTelegramClient(settings = cfg, baseFetch = fetch) {
@@ -118,7 +118,7 @@ function resetDefaultClient() { defaultClient = null; }
  * @param {object} [p.buttons]   Telegram inline_keyboard markup
  * @param {boolean} [p.html]     parse as HTML (default true)
  */
-module.exports = {
+export default {
   createTelegramClient,
   resetDefaultClient,
   sendPost: (payload) => getDefaultClient().sendPost(payload),

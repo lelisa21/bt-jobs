@@ -1,7 +1,8 @@
-require('dotenv').config();
-const crypto = require('crypto');
-const { createClient } = require('@supabase/supabase-js');
-const { canonicalizeUrl, createJobDedupeKey } = require('../src/jobs/dedupe');
+import 'dotenv/config';
+import crypto from 'crypto';
+import { createClient } from '@supabase/supabase-js';
+import dedupeModule from '../src/jobs/dedupe.js';
+const { canonicalizeUrl, createJobDedupeKey } = dedupeModule;
 
 function normalized(value) {
   return String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();

@@ -1,6 +1,7 @@
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const { buildOpportunityPost } = require('../src/presentation/telegram-post');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import telegramPostModule from '../src/presentation/telegram-post.js';
+const { buildOpportunityPost } = telegramPostModule;
 
 test('scholarship template follows its field order and includes application destination', () => {
   const rendered = buildOpportunityPost('scholarship', {

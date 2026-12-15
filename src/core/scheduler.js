@@ -1,16 +1,19 @@
-const crypto = require('crypto');
-const path = require('path');
-const cfg = require('../config');
-const pipeline = require('../jobs/pipeline');
-const opportunityStore = require('../storage/opportunity-store');
-const sourceStore = require('../storage/source-store');
-const settingsStore = require('../storage/settings-store');
-const seenStore = require('../storage/seen-store');
-const { getSupabaseClient, requireNoError } = require('../integrations/supabase');
-const { alertOwner } = require('../integrations/owner-alert');
-const queueStore = require('../storage/publish-queue-store');
-const publishWorker = require('../jobs/publish-worker');
-const { startLeaseRenewal } = require('./lease-renewer');
+import crypto from 'crypto';
+import path from 'path';
+import cfg from '../config.js';
+import pipeline from '../jobs/pipeline.js';
+import opportunityStore from '../storage/opportunity-store.js';
+import sourceStore from '../storage/source-store.js';
+import settingsStore from '../storage/settings-store.js';
+import seenStore from '../storage/seen-store.js';
+import supabaseModule from '../integrations/supabase.js';
+const { getSupabaseClient, requireNoError } = supabaseModule;
+import ownerAlertModule from '../integrations/owner-alert.js';
+const { alertOwner } = ownerAlertModule;
+import queueStore from '../storage/publish-queue-store.js';
+import publishWorker from '../jobs/publish-worker.js';
+import leaseRenewerModule from './lease-renewer.js';
+const { startLeaseRenewal } = leaseRenewerModule;
 
 let tickInFlight = null;
 let interval = null;
@@ -199,4 +202,4 @@ async function shutdown(timeoutMs = 9000) {
   return drained;
 }
 
-module.exports = { initialize, tick, start, stop, shutdown, isStopping: () => stopping, alertIfNoRecentPosts };
+export default { initialize, tick, start, stop, shutdown, isStopping: () => stopping, alertIfNoRecentPosts };

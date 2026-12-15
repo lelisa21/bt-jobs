@@ -1,6 +1,7 @@
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const { testSource } = require('../src/sources/test-source');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import testSourceModule from '../src/sources/test-source.js';
+const { testSource } = testSourceModule;
 
 test('reports source resolution and application candidates without exposing contact data or URL queries', async () => {
   const listingUrl = 'https://board.example/job/70adf632-6553-419c-9e53-e009cd090908?campaign=private';

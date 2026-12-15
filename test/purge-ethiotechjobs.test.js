@@ -1,11 +1,13 @@
-const test = require('node:test');
-const assert = require('node:assert/strict');
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import purgeEthiotechjobs from '../scripts/purge-ethiotechjobs.js';
+
 const {
   isEthioTechSource,
   opportunitySeenKeys,
   parseArgs,
   remainingCatalogSources,
-} = require('../scripts/purge-ethiotechjobs');
+} = purgeEthiotechjobs;
 
 test('EthioTechJobs purge requires both explicit apply and source confirmation', () => {
   assert.deepEqual(parseArgs([]), { apply: false });

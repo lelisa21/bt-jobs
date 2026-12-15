@@ -1,6 +1,7 @@
-const { getSupabaseClient, requireNoError } = require('../integrations/supabase');
-const opportunityStore = require('./opportunity-store');
-const crypto = require('crypto');
+import supabaseModule from '../integrations/supabase.js';
+const { getSupabaseClient, requireNoError } = supabaseModule;
+import opportunityStore from './opportunity-store.js';
+import crypto from 'crypto';
 
 async function ensureConfiguredChannel(cfg) {
   if (!cfg.postingEnabled || !cfg.channelId) return null;
@@ -53,4 +54,4 @@ async function update(id, values) {
   requireNoError(error, 'publish queue update');
 }
 
-module.exports = { ensureConfiguredChannel, enqueueOpportunity, claimDue, update };
+export default { ensureConfiguredChannel, enqueueOpportunity, claimDue, update };

@@ -1,4 +1,5 @@
-const { localDateKey } = require('./publication-date');
+import publicationDateModule from './publication-date.js';
+const { localDateKey } = publicationDateModule;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -18,4 +19,4 @@ function isWithinPublicationWindow(published, source, now = new Date(), timeZone
   return published.day === localDateKey(now, timeZone);
 }
 
-module.exports = { getPublicationWindow, isWithinPublicationWindow };
+export default { getPublicationWindow, isWithinPublicationWindow };

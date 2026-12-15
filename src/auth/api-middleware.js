@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 function cookies(req) {
   const result = {};
   for (const piece of String(req.headers.cookie || '').split(';')) {
@@ -32,7 +33,7 @@ function createApiAuth(authService, { secure = process.env.NODE_ENV !== 'test' }
   function csrf(req, res, next) {
     const supplied = String(req.get('x-csrf-token') || '');
     const expected = String(req.adminSession && req.adminSession.csrfToken || '');
-    if (!supplied || !expected || supplied.length !== expected.length || !require('crypto').timingSafeEqual(Buffer.from(supplied), Buffer.from(expected))) {
+    if (!supplied || !expected || supplied.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(supplied), Buffer.from(expected))) {
       return res.status(403).json({ error: 'Valid CSRF token required' });
     }
     next();
@@ -40,4 +41,4 @@ function createApiAuth(authService, { secure = process.env.NODE_ENV !== 'test' }
   return { cookieName, cookieOptions, clearCookieOptions, session, requireSession, requireAdmin, csrf };
 }
 
-module.exports = { createApiAuth };
+export default { createApiAuth };

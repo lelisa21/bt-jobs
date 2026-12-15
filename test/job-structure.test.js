@@ -1,13 +1,16 @@
-const test = require('node:test');
-const assert = require('node:assert/strict');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import jobStructureModule from '../src/integrations/job-structure.js';
 const {
   getAIStructuredFields,
   localStructuredFallback,
   preCleanRawText,
   SYSTEM_PROMPT,
-} = require('../src/integrations/job-structure');
-const { handleScrapedJob } = require('../src/jobs/scraped-job-handler');
-const { OPENROUTER_FREE_MODEL_IDS, REQUEST_TIMEOUT_MS } = require('../src/integrations/job-summary');
+} = jobStructureModule;
+import scrapedJobHandlerModule from '../src/jobs/scraped-job-handler.js';
+const { handleScrapedJob } = scrapedJobHandlerModule;
+import jobSummaryModule from '../src/integrations/job-summary.js';
+const { OPENROUTER_FREE_MODEL_IDS, REQUEST_TIMEOUT_MS } = jobSummaryModule;
 
 const enabledConfig = {
   geminiEnabled: true,

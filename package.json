@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "description": "Searchable Ethiopian technology jobs portal with automated collection and optional Telegram publishing.",
   "main": "src/server.js",
+  "type": "module",
   "private": true,
   "engines": {
     "node": ">=20.18.1"

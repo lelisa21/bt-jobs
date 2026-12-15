@@ -1,6 +1,7 @@
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const { buildPost, TELEGRAM_MESSAGE_LIMIT } = require('../src/presentation/telegram-post');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import telegramPostModule from '../src/presentation/telegram-post.js';
+const { buildPost, TELEGRAM_MESSAGE_LIMIT } = telegramPostModule;
 
 test('splits long source content without truncating it and keeps messages HTML-safe', () => {
   const longRequirement = `Requirement details ${'complete source wording '.repeat(190)} END-OF-REQUIREMENT`;

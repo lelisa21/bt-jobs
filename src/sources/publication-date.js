@@ -144,4 +144,4 @@ function extractPublicationValue(value) {
   return null;
 }
 
-module.exports = { extractPublicationValue, localDateKey, localDayBounds, parsePublicationDate };
+export default { extractPublicationValue, localDateKey, localDayBounds, parsePublicationDate };

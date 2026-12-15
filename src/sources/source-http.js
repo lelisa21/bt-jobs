@@ -1,5 +1,6 @@
-const axios = require('axios');
-const { finalResponseUrl, isSafeDestination } = require('./source-utils');
+import axios from 'axios';
+import sourceUtilsModule from './source-utils.js';
+const { finalResponseUrl, isSafeDestination } = sourceUtilsModule;
 
 const UA = 'Mozilla/5.0 (compatible; BikatTechBot/1.0; +https://t.me/bikatTech)';
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -206,4 +207,4 @@ async function get(url, options) {
   return (await getResponse(url, options)).data;
 }
 
-module.exports = { sleep, MIN_HOST_DELAY_MS, request, requestOnce, robotsAllowed, robotsPolicy, getResponse, get };
+export default { sleep, MIN_HOST_DELAY_MS, request, requestOnce, robotsAllowed, robotsPolicy, getResponse, get };

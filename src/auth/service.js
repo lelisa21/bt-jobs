@@ -1,7 +1,7 @@
-const crypto = require('crypto');
-const bcrypt = require('bcryptjs');
-const cfg = require('../config');
-const store = require('./session-store');
+import crypto from 'crypto';
+import bcrypt from 'bcryptjs';
+import cfg from '../config.js';
+import store from './session-store.js';
 
 const SESSION_HOURS = 12;
 const LOGIN_WINDOW_MS = 15 * 60_000;
@@ -76,4 +76,4 @@ async function logout(session) {
   if (session && session.tokenHash) await store.revokeSession(session.tokenHash);
 }
 
-module.exports = { seedAdmin, login, resolveSession, logout, SESSION_HOURS };
+export default { seedAdmin, login, resolveSession, logout, SESSION_HOURS };

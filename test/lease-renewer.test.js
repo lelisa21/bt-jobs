@@ -1,6 +1,7 @@
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const { startLeaseRenewal } = require('../src/core/lease-renewer');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import leaseRenewerModule from '../src/core/lease-renewer.js';
+const { startLeaseRenewal } = leaseRenewerModule;
 
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 

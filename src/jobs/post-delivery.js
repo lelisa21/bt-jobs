@@ -1,4 +1,4 @@
-const crypto = require('crypto');
+import crypto from 'crypto';
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 function normalizeMessages(messages, text, buttons) {
@@ -332,7 +332,7 @@ async function retryPendingDirectMessages({ store, sendPost, dmChatId, limit = I
   return { delivered, failures };
 }
 
-module.exports = {
+export default {
   deliverPost,
   retryPendingChannelPosts,
   retryPendingDirectMessages,

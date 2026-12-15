@@ -1,11 +1,17 @@
 // Fetches listing pages / feeds / public Telegram channels and extracts clean text.
-const cheerio = require('cheerio');
-const cfg = require('../config');
-const { isDirectApplicationUrl } = require('../jobs/application-link');
-const { extractPublicationValue } = require('./publication-date');
-const { clean, host, absolute, normalizedUrl, finalResponseUrl, isSafeDestination } = require('./source-utils');
-const { sleep, MIN_HOST_DELAY_MS, request, robotsAllowed, robotsPolicy, getResponse, get } = require('./source-http');
-const { listItems: parseItems, listApi, listAfriwork, listSitemap, pathValue } = require('./listing-parser');
+import * as cheerio from 'cheerio';
+import fs from 'fs';
+import cfg from '../config.js';
+import applicationLinkModule from '../jobs/application-link.js';
+const { isDirectApplicationUrl } = applicationLinkModule;
+import publicationDateModule from './publication-date.js';
+const { extractPublicationValue } = publicationDateModule;
+import sourceUtilsModule from './source-utils.js';
+const { clean, host, absolute, normalizedUrl, finalResponseUrl, isSafeDestination } = sourceUtilsModule;
+import sourceHttpModule from './source-http.js';
+const { sleep, MIN_HOST_DELAY_MS, request, robotsAllowed, robotsPolicy, getResponse, get } = sourceHttpModule;
+import listingParserModule from './listing-parser.js';
+const { listItems: parseItems, listApi, listAfriwork, listSitemap, pathValue } = listingParserModule;
 
 const APPLY_RE = /\b(?:apply|application|how to apply|submit (?:an? )?(?:application|resume|cv))\b/i;
 const APPLY_PATH_RE = /(?:^|\/)(?:job[-_])?(?:application|apply)(?:\/|$)/i;
@@ -555,7 +561,6 @@ async function fetchDetail(source, item, options = {}) {
 /* ---------- source registry ---------- */
 
 function loadSources() {
-  const fs = require('fs');
   let list = [];
   try {
     list = JSON.parse(fs.readFileSync(cfg.sourcesFile, 'utf8')).filter((s) => s.enabled !== false);
@@ -571,4 +576,4 @@ function loadSources() {
   return list;
 }
 
-module.exports = { listItems, fetchDetail, loadSources, sleep, robotsAllowed, resolveApplicationCandidates, getResponse, candidatesFrom, listApi, listAfriwork, listSitemap, pathValue };
+export default { listItems, fetchDetail, loadSources, sleep, robotsAllowed, resolveApplicationCandidates, getResponse, candidatesFrom, listApi, listAfriwork, listSitemap, pathValue };

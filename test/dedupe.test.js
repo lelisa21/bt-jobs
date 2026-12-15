@@ -1,6 +1,7 @@
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const { canonicalizeUrl, createJobDedupeKey, isFresh, isSimilarJob } = require('../src/jobs/dedupe');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import dedupeModule from '../src/jobs/dedupe.js';
+const { canonicalizeUrl, createJobDedupeKey, isFresh, isSimilarJob } = dedupeModule;
 
 test('canonical URL removes tracking, fragments, www, and trailing slash', () => {
   assert.equal(

@@ -1,5 +1,5 @@
-const { GoogleGenAI } = require('@google/genai');
-const cfg = require('../config');
+import { GoogleGenAI } from '@google/genai';
+import cfg from '../config.js';
 
 let client;
 const getClient = () => (client ||= new GoogleGenAI({ apiKey: cfg.geminiKey }));
@@ -135,4 +135,4 @@ function logModelUnavailable(model, reason) {
   console.warn(`[gemini] configured model ${model} is unavailable: ${reason}`);
 }
 
-module.exports = { extractJob, normalize, buildPrompt, SYSTEM };
+export default { extractJob, normalize, buildPrompt, SYSTEM };

@@ -1,9 +1,10 @@
-const test = require('node:test');
-const assert = require('node:assert/strict');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import postDeliveryModule from '../src/jobs/post-delivery.js';
 const {
   deliverPost,
   retryPendingDirectMessages,
-} = require('../src/jobs/post-delivery');
+} = postDeliveryModule;
 
 function createStore() {
   const rows = new Map();

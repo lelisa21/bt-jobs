@@ -1,4 +1,5 @@
-const { getSupabaseClient, requireNoError } = require('../integrations/supabase');
+import supabaseModule from '../integrations/supabase.js';
+const { getSupabaseClient, requireNoError } = supabaseModule;
 
 async function userByEmail(email) {
   const { data, error } = await getSupabaseClient().from('admin_users')
@@ -61,4 +62,4 @@ async function listSessionsForUser(userId) {
   return data || [];
 }
 
-module.exports = { userByEmail, insertUser, getLoginAttempt, saveLoginAttempt, clearLoginAttempt, createSession, findSession, touchSession, revokeSession, listSessionsForUser };
+export default { userByEmail, insertUser, getLoginAttempt, saveLoginAttempt, clearLoginAttempt, createSession, findSession, touchSession, revokeSession, listSessionsForUser };

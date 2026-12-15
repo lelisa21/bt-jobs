@@ -1,7 +1,8 @@
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const http = require('node:http');
-const { fetchDetail } = require('../src/sources/scraper');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import http from 'node:http';
+import scraperModule from '../src/sources/scraper.js';
+const { fetchDetail } = scraperModule;
 
 test('discovers direct apply links and excludes unrelated career-guide links', async (t) => {
   const html = `<!doctype html>

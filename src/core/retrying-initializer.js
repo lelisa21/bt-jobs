@@ -55,4 +55,4 @@ function createRetryingInitializer({
   return { start: attempt, stop };
 }
 
-module.exports = { createRetryingInitializer };
+export default { createRetryingInitializer };

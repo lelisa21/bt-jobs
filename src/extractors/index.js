@@ -1,6 +1,8 @@
-const { CATEGORY_CUES } = require('../classify/classifier');
-const { normalizeOpportunity } = require('../jobs/opportunity-normalizer');
-const job = require('./job');
+import classifierModule from '../classify/classifier.js';
+const { CATEGORY_CUES } = classifierModule;
+import opportunityNormalizerModule from '../jobs/opportunity-normalizer.js';
+const { normalizeOpportunity } = opportunityNormalizerModule;
+import job from './job.js';
 
 const labels = {
   organisation: /^(?:organisation|organization|provider|organiser|organizer|company|host)\s*[:\-]\s*(.+)$/i,
@@ -87,4 +89,4 @@ function validateCategory(category, data) {
 
 function getExtractor(category) { return plugins[category] || null; }
 
-module.exports = { plugins, getExtractor, extractGeneral, validateCategory };
+export default { plugins, getExtractor, extractGeneral, validateCategory };

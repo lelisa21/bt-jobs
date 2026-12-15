@@ -1,9 +1,7 @@
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const dotenv = require('dotenv');
-dotenv.config = () => ({});
+import test from 'node:test';
+import assert from 'node:assert/strict';
 
-const cfg = require('../src/config');
+import cfg from '../src/config.js';
 cfg.dryRun = false;
 cfg.supabaseConfigured = true;
 
@@ -12,7 +10,7 @@ const rows = [
   { key: 'undated', status: 'missing-published-date' },
   { key: 'candidate', status: 'candidate-discovered' },
 ];
-const supabase = require('../src/integrations/supabase');
+import supabase from '../src/integrations/supabase.js';
 supabase.getSupabaseClient = () => ({
   from: () => ({
     select: () => ({
@@ -21,7 +19,7 @@ supabase.getSupabaseClient = () => ({
   }),
 });
 
-const seenStore = require('../src/storage/seen-store');
+const seenStore = (await import('../src/storage/seen-store.js')).default;
 
 test('date-rejected and undated entries stay handled while interrupted candidates can retry', async () => {
   const seen = await seenStore.hasMany(['old', 'undated', 'candidate']);

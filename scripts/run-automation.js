@@ -1,6 +1,7 @@
-const cfg = require('../src/config');
-const { runOnce } = require('../src/jobs/pipeline');
-const scheduler = require('../src/core/scheduler');
+import cfg from '../src/config.js';
+import pipelineModule from '../src/jobs/pipeline.js';
+const { runOnce } = pipelineModule;
+import scheduler from '../src/core/scheduler.js';
 
 (async () => {
   cfg.validate({

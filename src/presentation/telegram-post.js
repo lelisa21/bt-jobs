@@ -2,8 +2,10 @@
 const FOLLOW = (handle) => `Follow ${handle} for more technology jobs, internships, hackathons, and opportunities.`;
 const TELEGRAM_MESSAGE_LIMIT = 4096;
 const BLOCK_LIMIT = 3400;
-const { isDirectApplicationUrl } = require('../jobs/application-link');
-const { normalizeOpportunity } = require('../jobs/opportunity-normalizer');
+import applicationLinkModule from '../jobs/application-link.js';
+const { isDirectApplicationUrl } = applicationLinkModule;
+import opportunityNormalizerModule from '../jobs/opportunity-normalizer.js';
+const { normalizeOpportunity } = opportunityNormalizerModule;
 
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const escAttr = (s) => esc(s).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
@@ -288,4 +290,4 @@ function buildOpportunityPost(category, data, item, handle = '@BikatTech', optio
   return { messages, text: messages[0] && messages[0].text, buttons: messages[0] && messages[0].buttons };
 }
 
-module.exports = { buildPost, buildOpportunityPost, CATEGORY_TEMPLATES, TELEGRAM_MESSAGE_LIMIT };
+export default { buildPost, buildOpportunityPost, CATEGORY_TEMPLATES, TELEGRAM_MESSAGE_LIMIT };
